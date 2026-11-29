@@ -19,13 +19,16 @@ import net.robinfriedli.aiode.exceptions.InvalidCommandException;
 import net.robinfriedli.aiode.exceptions.NoResultsFoundException;
 import net.robinfriedli.aiode.exceptions.NoSpotifyResultsFoundException;
 import net.robinfriedli.aiode.exceptions.UnavailableResourceException;
+import net.robinfriedli.aiode.filebroker.FilebrokerPlayableWrapper;
 import net.robinfriedli.aiode.util.SearchEngine;
 import net.robinfriedli.aiode.util.Util;
+import net.robinfriedli.filebroker.FilebrokerApi;
 import net.robinfriedli.stringlist.StringList;
 import org.hibernate.Session;
 import se.michaelthelin.spotify.model_objects.specification.*;
 
 import java.io.IOException;
+import java.net.URI;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
@@ -41,7 +44,14 @@ public class SearchCommand extends AbstractSourceDecidingCommand {
     @Override
     public void doRun() throws Exception {
         Source source = getSource();
-        if (argumentSet("list")) {
+
+        if (source.isFilebroker()) {
+            if (argumentSet("list") || argumentSet("album")) {
+                listFilebrokerCollections();
+            } else {
+                listFilebrokerPosts();
+            }
+        } else if (argumentSet("list")) {
             if (source.isSpotify()) {
                 listSpotifyList();
             } else if (source.isYouTube()) {
@@ -358,6 +368,54 @@ public class SearchCommand extends AbstractSourceDecidingCommand {
         }
 
         sendMessage(embedBuilder);
+    }
+
+    private void listFilebrokerPosts() {
+        int limit = getArgumentValueWithTypeOrElse("select", Integer.class, 10);
+        List<FilebrokerApi.Post> posts = searchFilebrokerPosts(limit);
+
+        EmbedBuilder embedBuilder = new EmbedBuilder();
+
+        Util.appendEmbedList(
+            embedBuilder,
+            posts,
+            post -> String.format(
+                "[%s](%s) - %s",
+                post.getPk(),
+                getFilebrokerUrl("/post/" + post.getPk()),
+                new FilebrokerPlayableWrapper(post).getDisplay()
+            ),
+            "Filebroker posts"
+        );
+
+        sendMessage(embedBuilder);
+    }
+
+    private void listFilebrokerCollections() {
+        int limit = getArgumentValueWithTypeOrElse("select", Integer.class, 10);
+        List<FilebrokerApi.PostCollection> collections = searchFilebrokerCollections(limit);
+
+        EmbedBuilder embedBuilder = new EmbedBuilder();
+
+        Util.appendEmbedList(
+            embedBuilder,
+            collections,
+            collection -> String.format(
+                "[%s](%s) - %s",
+                collection.getPk(),
+                getFilebrokerUrl("/collection/" + collection.getPk()),
+                collection.getTitle()
+            ),
+            "Filebroker collections"
+        );
+
+        sendMessage(embedBuilder);
+    }
+
+    private String getFilebrokerUrl(String path) {
+        return URI.create(Aiode.get().getFilebrokerApi().getBaseUrl())
+            .resolve(path)
+            .toString();
     }
 
     @Override

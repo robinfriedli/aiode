@@ -68,7 +68,7 @@
     <example title="Play a track from a specific artist and album">%1$splay from the inside artist:linkin park album:meteora</example>
     <example title="Play a URL">%1$splay someurl.com</example>
     <example title="Play a video from YouTube">%1$splay %2$syoutube youtube rewind 2018</example>
-    <example title="Play a playlist from YouTube, showing a selection of 5 results">%1$splay %2$syoutube %2$slist %2$slimit=5 memes</example>
+    <example title="Play a playlist from YouTube, showing a selection of 5 results">%1$splay %2$syoutube %2$slist %2$sselect=5 memes</example>
     <example title="Play a YouTube playlist">%1$splay %2$syoutube %2$slist important videos</example>
     <example title="Play a Spotify playlist">%1$splay %2$sspotify %2$slist this is linkin park</example>
     <example title="Play a Spotify playlist from the current user's library">%1$splay %2$sspotify %2$slist %2$sown goat</example>
@@ -90,7 +90,7 @@
     <example title="Add tracks from a Spotify playlist to the queue">%1$squeue %2$sspotify %2$slist this is linkin park</example>
     <example title="Add tracks from a Spotify playlist in the current user's library to the queue">%1$squeue %2$slist %2$sspotify %2$sown favs</example>
     <example title="Add a YouTube playlist to the queue">%1$squeue %2$syoutube %2$slist memes</example>
-    <example title="Add a YouTube playlist to the queue, showing a selection of 5 results">%1$squeue %2$syoutube %2$slist %2$slimit=5 memes</example>
+    <example title="Add a YouTube playlist to the queue, showing a selection of 5 results">%1$squeue %2$syoutube %2$slist %2$sselect=5 memes</example>
     <example title="Remove the next 3 tracks from the queue">%1$squeue %2$sremove 1 - 3</example>
     <example title="Insert track Numb after the current track">%1$squeue %2$sinsert Numb</example>
     <example title="Insert album Meteora after the 4th to next in the queue">%1$squeue %2$sinsert %2$sat=4 %2$salbum Meteora</example>
@@ -166,14 +166,14 @@
            implementation="net.robinfriedli.aiode.command.commands.search.SearchCommand"
            requiresInput="false"
            category="SEARCH"
-           description="Search for YouTube and Spotify tracks or playlists and local playlists or list all local playlists. Spotify search queries support the Spotify query syntax (i.e. the &quot;artist:&quot;, &quot;album:&quot; and &quot;track:&quot; filters). Which source is used is decided by the used arguments or the default source and default list source properties.">
+           description="Search for YouTube and Spotify tracks or playlists, filebroker posts or collections, and local playlists. Spotify search queries support the Spotify query syntax (i.e. the &quot;artist:&quot;, &quot;album:&quot; and &quot;track:&quot; filters). Filebroker searches perform a fulltext search by default and support FQL using the %2$squery argument. Which source is used is decided by the used arguments or the default source and default list source properties.">
     <argument identifier="spotify" requiresInput="true" description="Search for Spotify track or playlist. This supports Spotify query syntax (i.e. the filters &quot;artist:&quot;, &quot;album:&quot;, etc.). This is the default option when searching for tracks.">
       <excludes argument="youtube"/>
     </argument>
     <argument identifier="youtube" requiresInput="true" description="Search for YouTube video or playlist.">
       <excludes argument="spotify"/>
     </argument>
-    <argument identifier="list" description="Search for a playlist."/>
+    <argument identifier="list" description="Search for a playlist or filebroker collection."/>
     <argument identifier="local" description="Search for a local playlist or list all of them. This is default when searching for lists.">
       <excludes argument="youtube"/>
       <excludes argument="spotify"/>
@@ -182,16 +182,20 @@
     <argument identifier="own" description="Limit search to Spotify tracks or playlists in the current user's library. This requires a Spotify login.">
       <rule errorMessage="Argument 'own' may only be used with Spotify.">command.getSource().isSpotify()</rule>
     </argument>
-    <argument identifier="select" valueType="java.lang.Integer" description="Show a selection of YouTube playlists / videos or Spotify tracks to chose from. May be assigned a value from 1 to 20: %2$sselect=5">
+    <argument identifier="select"
+              valueType="java.lang.Integer"
+              description="Show a selection of YouTube playlists / videos, Spotify tracks or filebroker posts / collections. May be assigned a value from 1 to 20: %2$sselect=5">
       <valueCheck errorMessage="Limit must be between 1 and 20" check="value &gt; 0 &amp;&amp; value &lt;= 20"/>
-      <rule errorMessage="Argument 'select' may only be used with YouTube or Spotify.">
+      <rule errorMessage="Argument 'select' may only be used with YouTube, Spotify or filebroker.">
         def source = command.getSource();
-        source.isYouTube() || source.isSpotify()
+        source.isYouTube() || source.isSpotify() || source.isFilebroker()
       </rule>
     </argument>
-    <argument identifier="album" requiresInput="true" description="Search for a Spotify album.">
+    <argument identifier="album"
+              requiresInput="true"
+              description="Search for a Spotify album or filebroker collection.">
       <excludes argument="list"/>
-      <rule errorMessage="Argument 'album' may only be used with Spotify.">command.getSource().isSpotify()</rule>
+      <rule errorMessage="Argument 'album' may only be used with Spotify or filebroker.">command.getSource().isSpotify() || command.getSource().isFilebroker()</rule>
     </argument>
     <argument identifier="episode" requiresInput="true" description="Search an episode of a podcast on Spotify. Note that this argument is only required when searching, not when entering a URL.">
       <excludes argument="album"/>
@@ -216,12 +220,28 @@
         return true;
       </rule>
     </argument>
+    <argument identifier="filebroker"
+              requiresInput="true"
+              description="Search for posts or collections on [filebroker](https://filebroker.io/). Performs a fulltext search by default. Use the %2$squery argument to use filebroker query syntax instead.">
+      <excludes argument="spotify"/>
+      <excludes argument="youtube"/>
+      <excludes argument="local"/>
+    </argument>
+    <argument identifier="query"
+              requiresInput="true"
+              description="Interpret the input as a filebroker query (FQL) instead of performing a fulltext search. See [the documentation](https://github.com/filebroker/filebroker-server/wiki/filebroker-query-cheat-sheet).">
+      <rule errorMessage="Argument 'query' may only be used with filebroker.">command.getSource().isFilebroker()</rule>
+    </argument>
     <example title="List all local playlists">%1$ssearch %2$slist</example>
     <example title="Search for a specific local list">%1$ssearch %2$slist my list</example>
     <example title="Search for a Spotify track">%1$ssearch %2$sspotify numb artist:linkin park album:meteora</example>
     <example title="Search for a Spotify playlist">%1$ssearch %2$sspotify %2$slist this is linkin park</example>
     <example title="Search for a YouTube playlist">%1$ssearch %2$syoutube %2$slist memes</example>
-    <example title="Search for a YouTube playlist, showing a selection of 5 results">%1$ssearch %2$syoutube %2$slist %2$slimit=6 memes</example>
+    <example title="Search for a YouTube playlist, showing a selection of 5 results">%1$ssearch %2$syoutube %2$slist %2$sselect=5 memes</example>
+    <example title="Search for filebroker posts">%1$ssearch %2$sfilebroker linkin park numb</example>
+    <example title="Search for filebroker collections">%1$ssearch %2$sfilebroker %2$salbum hybrid theory</example>
+    <example title="Search filebroker using FQL">%1$ssearch %2$sfilebroker %2$squery @artist = "Linkin Park"</example>
+    <example title="Display the five best filebroker search results">%1$ssearch %2$sfilebroker %2$sselect=5 linkin park numb</example>
   </command>
   <command identifier="shuffle"
            implementation="net.robinfriedli.aiode.command.commands.playback.ShuffleCommand"
@@ -829,11 +849,11 @@ if (voiceChannel.getId() == '484071462622330889' &amp;&amp; playback.getAudioQue
       <excludes argument="podcast"/>
       <rule errorMessage="Argument 'album' may only be used with Spotify or filebroker.">command.getSource().isSpotify() || command.getSource().isFilebroker()</rule>
     </argument>
-    <argument identifier="select" valueType="java.lang.Integer" requiresInput="true" description="Show a selection of YouTube playlists / videos or Spotify tracks to chose from. May be assigned a value from 1 to 20: %2$sselect=5">
+    <argument identifier="select" valueType="java.lang.Integer" requiresInput="true" description="Show a selection of YouTube playlists / videos, Spotify tracks or filebroker posts / collections to choose from. May be assigned a value from 1 to 20: %2$sselect=5">
       <valueCheck errorMessage="Limit must be between 1 and 20" check="value &gt; 0 &amp;&amp; value &lt;= 20"/>
       <rule errorMessage="Argument 'select' may only be used with YouTube, Spotify or filebroker.">
         def source = command.getSource();
-        source.isYouTube() || source.isSpotify() || command.getSource().isFilebroker()
+        source.isYouTube() || source.isSpotify() || source.isFilebroker()
       </rule>
     </argument>
     <argument identifier="soundcloud" requiresInput="true" description="Search a track on soundcloud. Note that this argument is only required when searching, not when entering a URL.">
@@ -864,10 +884,18 @@ if (voiceChannel.getId() == '484071462622330889' &amp;&amp; playback.getAudioQue
         return true;
       </rule>
     </argument>
-    <argument identifier="filebroker" requiresInput="true" description="Search for posts or collections on [filebroker](https://filebroker.io/). The input must be in the form of a filebroker query, check [the documentation](https://github.com/filebroker/filebroker-server/wiki/filebroker-query-cheat-sheet). By default this will auto-select the first result, use the %2$sselect argument to get a list of results. Note that this argument is only required when searching, not when entering a URL.">
+    <argument identifier="filebroker"
+              requiresInput="true"
+              description="Search for posts or collections on [filebroker](https://filebroker.io/). By default, performs a fulltext search and selects the best match. Use the %2$sselect argument to choose from multiple results or the %2$squery argument to use [filebroker query syntax](https://github.com/filebroker/filebroker-server/wiki/filebroker-query-cheat-sheet). Note that this argument is only required when searching, not when entering a URL.">
       <excludes argument="spotify"/>
       <excludes argument="youtube"/>
       <excludes argument="soundcloud"/>
+      <excludes argument="local"/>
+    </argument>
+    <argument identifier="query"
+              requiresInput="true"
+              description="Interpret the input as a filebroker query (FQL) instead of performing a fulltext search. See [the documentation](https://github.com/filebroker/filebroker-server/wiki/filebroker-query-cheat-sheet).">
+      <rule errorMessage="Argument 'query' may only be used with filebroker.">command.getSource().isFilebroker()</rule>
     </argument>
   </abstractCommand>
   <abstractCommand class="net.robinfriedli.aiode.command.commands.AbstractQueueLoadingCommand">

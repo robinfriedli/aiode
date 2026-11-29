@@ -13,6 +13,7 @@ plugins {
     id "org.jetbrains.kotlin.jvm" version "2.4.21"
     id "org.liquibase.gradle" version "3.1.1"
     id "org.jetbrains.kotlin.plugin.serialization" version "2.4.21"
+    id "org.jetbrains.kotlin.kapt" version '2.4.21'
 }
 
 repositories {
@@ -117,7 +118,8 @@ dependencies {
     testImplementation 'org.testng:testng:7.12.0'
     testImplementation "com.google.truth:truth:1.4.5"
 
-    annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor:4.2.0'
+    kapt 'org.springframework.boot:spring-boot-configuration-processor:4.2.0'
+    testImplementation 'org.jetbrains.kotlin:kotlin-test'
 }
 
 test {

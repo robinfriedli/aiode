@@ -23,26 +23,21 @@ import net.robinfriedli.aiode.command.CommandContext;
 import net.robinfriedli.aiode.command.CommandManager;
 import net.robinfriedli.aiode.entities.Playlist;
 import net.robinfriedli.aiode.entities.xml.CommandContribution;
-import net.robinfriedli.aiode.exceptions.*;
+import net.robinfriedli.aiode.exceptions.NoResultsFoundException;
+import net.robinfriedli.aiode.exceptions.NoSpotifyResultsFoundException;
+import net.robinfriedli.aiode.exceptions.UnavailableResourceException;
 import net.robinfriedli.aiode.filebroker.FilebrokerPlayableWrapper;
 import net.robinfriedli.aiode.util.SearchEngine;
 import net.robinfriedli.filebroker.FilebrokerApi;
 import net.robinfriedli.stringlist.StringList;
 import org.apache.commons.validator.routines.UrlValidator;
-import org.json.JSONArray;
-import org.json.JSONException;
-import org.json.JSONObject;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import se.michaelthelin.spotify.model_objects.specification.*;
 
 import java.io.IOException;
 import java.util.List;
-import java.util.concurrent.*;
+import java.util.concurrent.Callable;
 
 public abstract class AbstractPlayableLoadingCommand extends AbstractSourceDecidingCommand {
-
-    private final Logger logger = LoggerFactory.getLogger(getClass());
 
     private final TrackLoadingExecutor trackLoadingExecutor;
 
@@ -421,125 +416,60 @@ public abstract class AbstractPlayableLoadingCommand extends AbstractSourceDecid
     }
 
     private void loadFilebrokerPosts(AudioManager audioManager) {
-        FilebrokerApi filebrokerApi = Aiode.get().getFilebrokerApi();
-        PlayableFactory playableFactory = audioManager.createPlayableFactory(getSpotifyService(), trackLoadingExecutor, shouldRedirectSpotify());
-        CompletableFuture<FilebrokerApi.SearchResult> searchResultCompletableFuture;
-        String query = getCommandInput();
-        if (argumentSet("select")) {
-            Integer select = getArgumentValueWithTypeOrElse("select", Integer.class, 10);
-            searchResultCompletableFuture = filebrokerApi.searchPostsAsync(query, null, select);
-        } else {
-            searchResultCompletableFuture = filebrokerApi.searchPostsAsync(query, null, 1);
-        }
+        int limit = getFilebrokerResultLimit();
+        List<FilebrokerApi.Post> posts = searchFilebrokerPosts(limit);
 
-        try {
-            FilebrokerApi.SearchResult searchResult = searchResultCompletableFuture.get(10, TimeUnit.SECONDS);
-            List<FilebrokerApi.Post> posts = searchResult.getPosts();
-            if (posts == null || posts.isEmpty()) {
-                throw new NoResultsFoundException("No filebroker posts found for query, check [the documentation](https://github.com/filebroker/filebroker-server/wiki/filebroker-query-cheat-sheet).");
-            } else {
-                if (posts.size() > 1 && argumentSet("select")) {
-                    askQuestion(
-                        posts,
-                        post -> new FilebrokerPlayableWrapper(post).getDisplay(),
-                        post -> String.valueOf(post.getPk())
-                    );
-                } else {
-                    FilebrokerPostPlayableContainer playableContainer = new FilebrokerPostPlayableContainer(posts.getFirst());
-                    loadedTrack = playableContainer.loadPlayable(playableFactory);
-                    handleResult(playableContainer, playableFactory);
-                }
-            }
-        } catch (ExecutionException e) {
-            if (e.getCause() instanceof FilebrokerApi.InvalidHttpResponseException filebrokerApiException) {
-                handleFilebrokerQueryException(query, filebrokerApiException);
-            }
-            logger.error("Failed to execute filebroker search", e);
-            throw new NoResultsFoundException("Failed to execute filebroker search", e);
-        } catch (TimeoutException e) {
-            throw new NoResultsFoundException("Filebroker search timed out", e);
-        } catch (InterruptedException e) {
-            throw new CommandRuntimeException(e);
+        if (posts.size() > 1 && argumentSet("select")) {
+            askQuestion(
+                posts,
+                post -> new FilebrokerPlayableWrapper(post).getDisplay(),
+                post -> String.valueOf(post.getPk())
+            );
+        } else {
+            PlayableFactory playableFactory = audioManager.createPlayableFactory(
+                getSpotifyService(),
+                trackLoadingExecutor,
+                shouldRedirectSpotify()
+            );
+
+            FilebrokerPostPlayableContainer playableContainer =
+                new FilebrokerPostPlayableContainer(posts.getFirst());
+
+            loadedTrack = playableContainer.loadPlayable(playableFactory);
+            handleResult(playableContainer, playableFactory);
         }
     }
 
     private void loadFilebrokerCollections(AudioManager audioManager) {
-        FilebrokerApi filebrokerApi = Aiode.get().getFilebrokerApi();
-        PlayableFactory playableFactory = audioManager.createPlayableFactory(getSpotifyService(), trackLoadingExecutor, shouldRedirectSpotify());
-        CompletableFuture<FilebrokerApi.SearchResult> searchResultCompletableFuture;
-        String query = getCommandInput();
-        if (argumentSet("select")) {
-            Integer select = getArgumentValueWithTypeOrElse("select", Integer.class, 10);
-            searchResultCompletableFuture = filebrokerApi.searchPostCollectionsAsync(query, null, select);
-        } else {
-            searchResultCompletableFuture = filebrokerApi.searchPostCollectionsAsync(query, null, 1);
-        }
+        int limit = getFilebrokerResultLimit();
+        List<FilebrokerApi.PostCollection> collections = searchFilebrokerCollections(limit);
 
-        try {
-            FilebrokerApi.SearchResult searchResult = searchResultCompletableFuture.get(10, TimeUnit.SECONDS);
-            List<FilebrokerApi.PostCollection> collections = searchResult.getCollections();
-            if (collections == null || collections.isEmpty()) {
-                throw new NoResultsFoundException("No filebroker collections found for query, check [the documentation](https://github.com/filebroker/filebroker-server/wiki/filebroker-query-cheat-sheet).");
-            } else {
-                if (collections.size() > 1 && argumentSet("select")) {
-                    askQuestion(
-                        collections,
-                        FilebrokerApi.PostCollection::getTitle,
-                        collection -> String.valueOf(collection.getPk())
-                    );
-                } else {
-                    FilebrokerApi.PostCollection collection = collections.getFirst();
-                    FilebrokerPostCollectionPlayableContainer playableContainer = new FilebrokerPostCollectionPlayableContainer(collection);
-                    loadedFilebrokerCollection = collection;
-                    handleResult(playableContainer, playableFactory);
-                }
-            }
-        } catch (ExecutionException e) {
-            if (e.getCause() instanceof FilebrokerApi.InvalidHttpResponseException filebrokerApiException) {
-                handleFilebrokerQueryException(query, filebrokerApiException);
-            }
-            logger.error("Failed to execute filebroker search", e);
-            throw new NoResultsFoundException("Failed to execute filebroker search", e);
-        } catch (TimeoutException e) {
-            throw new NoResultsFoundException("Filebroker search timed out", e);
-        } catch (InterruptedException e) {
-            throw new CommandRuntimeException(e);
+        if (collections.size() > 1 && argumentSet("select")) {
+            askQuestion(
+                collections,
+                FilebrokerApi.PostCollection::getTitle,
+                collection -> String.valueOf(collection.getPk())
+            );
+        } else {
+            PlayableFactory playableFactory = audioManager.createPlayableFactory(
+                getSpotifyService(),
+                trackLoadingExecutor,
+                shouldRedirectSpotify()
+            );
+
+            FilebrokerApi.PostCollection collection = collections.getFirst();
+            FilebrokerPostCollectionPlayableContainer playableContainer =
+                new FilebrokerPostCollectionPlayableContainer(collection);
+
+            loadedFilebrokerCollection = collection;
+            handleResult(playableContainer, playableFactory);
         }
     }
 
-    private void handleFilebrokerQueryException(String query, FilebrokerApi.InvalidHttpResponseException filebrokerApiException) {
-        try {
-            JSONObject errorObject = new JSONObject(filebrokerApiException.getBody());
-            if (errorObject.getInt("error_code") == 400_010 && errorObject.has("compilation_errors")) {
-                StringBuilder errorMsgBuilder = new StringBuilder("Invalid filebroker query, check [the documentation](https://github.com/filebroker/filebroker-server/wiki/filebroker-query-cheat-sheet).");
-                JSONArray compilationErrors = errorObject.getJSONArray("compilation_errors");
-                if (!compilationErrors.isEmpty()) {
-                    errorMsgBuilder.append(System.lineSeparator()).append("```").append(System.lineSeparator());
-                    JSONObject compilationError = (JSONObject) compilationErrors.get(0);
-                    JSONObject location = compilationError.getJSONObject("location");
-                    int start = location.getInt("start");
-                    int end = location.getInt("end");
-                    int startIdx = Math.max(0, start - 25);
-                    int endIdx = Math.min(query.length(), end + 25);
-                    String queryPart = query.substring(startIdx, endIdx);
-                    String marker;
-                    if (end > start) {
-                        marker = " ".repeat(start - startIdx) + "^" + "-".repeat(Math.max(0, end - start - 1)) + "^";
-                    } else {
-                        marker = " ".repeat(start - startIdx) + "^";
-                    }
-                    errorMsgBuilder.append(queryPart).append(System.lineSeparator()).append(marker);
-                    String msg = compilationError.getString("msg");
-                    errorMsgBuilder.append(System.lineSeparator()).append(msg);
-                    errorMsgBuilder.append(System.lineSeparator()).append("```").append(System.lineSeparator());
-                }
-                throw new InvalidCommandException(errorMsgBuilder.toString());
-            } else {
-                throw new InvalidCommandException(errorObject.getString("message"));
-            }
-        } catch (JSONException | ClassCastException jsonException) {
-            logger.error("Failed to deserialize error response body", jsonException);
-        }
+    private int getFilebrokerResultLimit() {
+        return argumentSet("select")
+            ? getArgumentValueWithTypeOrElse("select", Integer.class, 20)
+            : 1;
     }
 
 }
