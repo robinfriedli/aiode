@@ -1,16 +1,13 @@
 package net.robinfriedli.aiode.persist.interceptors;
 
-import java.io.Serializable;
-import java.util.Iterator;
-
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
-import org.hibernate.CallbackException;
 import org.hibernate.Interceptor;
 import org.hibernate.Transaction;
 import org.hibernate.metamodel.spi.EntityRepresentationStrategy;
 import org.hibernate.type.Type;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.Iterator;
 
 /**
  * Interceptor extension that enables simple chaining of hibernate interceptors that comes with methods that call the
@@ -40,17 +37,17 @@ public class ChainableInterceptor implements Interceptor {
     }
 
     @Override
-    public void onDelete(Object entity, Serializable id, Object[] state, String[] propertyNames, Type[] types) {
+    public void onRemove(Object entity, Object id, Object[] state, String[] propertyNames, Type[] types) {
         try {
-            onDeleteChained(entity, id, state, propertyNames, types);
+            onRemoveChained(entity, id, state, propertyNames, types);
         } catch (Exception e) {
-            logger.error("Error in onDelete of ChainableInterceptor " + getClass().getSimpleName(), e);
+            logger.error("Error in onRemove of ChainableInterceptor " + getClass().getSimpleName(), e);
         }
-        next.onDelete(entity, id, state, propertyNames, types);
+        next.onRemove(entity, id, state, propertyNames, types);
     }
 
     @Override
-    public boolean onFlushDirty(Object entity, Serializable id, Object[] currentState, Object[] previousState, String[] propertyNames, Type[] types) {
+    public boolean onFlushDirty(Object entity, Object id, Object[] currentState, Object[] previousState, String[] propertyNames, Type[] types) {
         try {
             onFlushDirtyChained(entity, id, currentState, previousState, propertyNames, types);
         } catch (Exception e) {
@@ -60,7 +57,7 @@ public class ChainableInterceptor implements Interceptor {
     }
 
     @Override
-    public boolean onLoad(Object entity, Serializable id, Object[] state, String[] propertyNames, Type[] types) {
+    public boolean onLoad(Object entity, Object id, Object[] state, String[] propertyNames, Type[] types) {
         try {
             onLoadChained(entity, id, state, propertyNames, types);
         } catch (Exception e) {
@@ -70,17 +67,17 @@ public class ChainableInterceptor implements Interceptor {
     }
 
     @Override
-    public boolean onSave(Object entity, Serializable id, Object[] state, String[] propertyNames, Type[] types) {
+    public boolean onPersist(Object entity, Object id, Object[] state, String[] propertyNames, Type[] types) {
         try {
-            onSaveChained(entity, id, state, propertyNames, types);
+            onPersistChained(entity, id, state, propertyNames, types);
         } catch (Exception e) {
             logger.error("Error in onSave of ChainableInterceptor " + getClass().getSimpleName(), e);
         }
-        return next.onSave(entity, id, state, propertyNames, types);
+        return next.onPersist(entity, id, state, propertyNames, types);
     }
 
     @Override
-    public void postFlush(Iterator entities) {
+    public void postFlush(Iterator<Object> entities) {
         try {
             postFlushChained(entities);
         } catch (Exception e) {
@@ -90,7 +87,7 @@ public class ChainableInterceptor implements Interceptor {
     }
 
     @Override
-    public void preFlush(Iterator entities) {
+    public void preFlush(Iterator<Object> entities) {
         try {
             preFlushChained(entities);
         } catch (Exception e) {
@@ -110,7 +107,7 @@ public class ChainableInterceptor implements Interceptor {
     }
 
     @Override
-    public int[] findDirty(Object entity, Serializable id, Object[] currentState, Object[] previousState, String[] propertyNames, Type[] types) {
+    public int[] findDirty(Object entity, Object id, Object[] currentState, Object[] previousState, String[] propertyNames, Type[] types) {
         try {
             findDirtyChained(entity, id, currentState, previousState, propertyNames, types);
         } catch (Exception e) {
@@ -130,7 +127,7 @@ public class ChainableInterceptor implements Interceptor {
     }
 
     @Override
-    public Object getEntity(String entityName, Serializable id) {
+    public Object getEntity(String entityName, Object id) {
         try {
             getEntityChained(entityName, id);
         } catch (Exception e) {
@@ -170,7 +167,7 @@ public class ChainableInterceptor implements Interceptor {
     }
 
     @Override
-    public void onCollectionRemove(Object collection, Serializable key) throws CallbackException {
+    public void onCollectionRemove(Object collection, Object key) {
         try {
             onCollectionRemoveChained(collection, key);
         } catch (Exception e) {
@@ -180,7 +177,7 @@ public class ChainableInterceptor implements Interceptor {
     }
 
     @Override
-    public void onCollectionRecreate(Object collection, Serializable key) throws CallbackException {
+    public void onCollectionRecreate(Object collection, Object key) {
         try {
             onCollectionRecreateChained(collection, key);
         } catch (Exception e) {
@@ -190,7 +187,7 @@ public class ChainableInterceptor implements Interceptor {
     }
 
     @Override
-    public void onCollectionUpdate(Object collection, Serializable key) throws CallbackException {
+    public void onCollectionUpdate(Object collection, Object key) {
         try {
             onCollectionUpdateChained(collection, key);
         } catch (Exception e) {
@@ -208,37 +205,37 @@ public class ChainableInterceptor implements Interceptor {
      * these methods below you do not need to call the same method of the next interceptor explicitly.
      */
 
-    public void onDeleteChained(Object entity, Serializable id, Object[] state, String[] propertyNames, Type[] types) throws Exception {
+    public void onRemoveChained(Object entity, Object id, Object[] state, String[] propertyNames, Type[] types) throws Exception {
     }
 
-    public void onFlushDirtyChained(Object entity, Serializable id, Object[] currentState, Object[] previousState, String[] propertyNames, Type[] types) throws Exception {
+    public void onFlushDirtyChained(Object entity, Object id, Object[] currentState, Object[] previousState, String[] propertyNames, Type[] types) throws Exception {
     }
 
-    public void onLoadChained(Object entity, Serializable id, Object[] state, String[] propertyNames, Type[] types) throws Exception {
+    public void onLoadChained(Object entity, Object id, Object[] state, String[] propertyNames, Type[] types) throws Exception {
     }
 
-    public void onSaveChained(Object entity, Serializable id, Object[] state, String[] propertyNames, Type[] types) throws Exception {
+    public void onPersistChained(Object entity, Object id, Object[] state, String[] propertyNames, Type[] types) throws Exception {
     }
 
-    public void postFlushChained(Iterator entities) throws Exception {
+    public void postFlushChained(Iterator<Object> entities) throws Exception {
     }
 
-    public void preFlushChained(Iterator entities) throws Exception {
+    public void preFlushChained(Iterator<Object> entities) throws Exception {
     }
 
     public void isTransientChained(Object entity) throws Exception {
     }
 
-    public void instantiateChained(String entityName, EntityRepresentationStrategy representationStrategy, Serializable id) throws Exception {
+    public void instantiateChained(String entityName, EntityRepresentationStrategy representationStrategy, Object id) throws Exception {
     }
 
-    public void findDirtyChained(Object entity, Serializable id, Object[] currentState, Object[] previousState, String[] propertyNames, Type[] types) throws Exception {
+    public void findDirtyChained(Object entity, Object id, Object[] currentState, Object[] previousState, String[] propertyNames, Type[] types) throws Exception {
     }
 
     public void getEntityNameChained(Object object) throws Exception {
     }
 
-    public void getEntityChained(String entityName, Serializable id) throws Exception {
+    public void getEntityChained(String entityName, Object id) throws Exception {
     }
 
     public void afterTransactionBeginChained(Transaction tx) throws Exception {
@@ -254,12 +251,12 @@ public class ChainableInterceptor implements Interceptor {
     public void onPrepareStatementChained(String sql) throws Exception {
     }
 
-    public void onCollectionRemoveChained(Object collection, Serializable key) throws Exception {
+    public void onCollectionRemoveChained(Object collection, Object key) throws Exception {
     }
 
-    public void onCollectionRecreateChained(Object collection, Serializable key) throws Exception {
+    public void onCollectionRecreateChained(Object collection, Object key) throws Exception {
     }
 
-    public void onCollectionUpdateChained(Object collection, Serializable key) throws Exception {
+    public void onCollectionUpdateChained(Object collection, Object key) throws Exception {
     }
 }

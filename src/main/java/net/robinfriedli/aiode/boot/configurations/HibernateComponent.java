@@ -1,8 +1,5 @@
 package net.robinfriedli.aiode.boot.configurations;
 
-import java.util.function.Consumer;
-import java.util.function.Function;
-
 import jakarta.persistence.EntityManagerFactory;
 import net.robinfriedli.aiode.concurrent.ExecutionContext;
 import net.robinfriedli.aiode.function.HibernateInvoker;
@@ -10,8 +7,11 @@ import net.robinfriedli.aiode.persist.StaticSessionProvider;
 import net.robinfriedli.aiode.persist.interceptors.InterceptorChain;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
-import org.springframework.boot.autoconfigure.domain.EntityScan;
+import org.springframework.boot.persistence.autoconfigure.EntityScan;
 import org.springframework.context.annotation.Configuration;
+
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 @Configuration
 @EntityScan("net.robinfriedli.aiode.entities")
@@ -26,7 +26,7 @@ public class HibernateComponent {
 
     public Session getCurrentSession() {
         SessionFactory sessionFactory = getSessionFactory();
-        return ExecutionContext.Current.optional().map(ExecutionContext::getSession).orElse(sessionFactory.getCurrentSession());
+        return ExecutionContext.Current.optional().map(ExecutionContext::getSession).orElseGet(sessionFactory::getCurrentSession);
     }
 
     public SessionFactory getSessionFactory() {

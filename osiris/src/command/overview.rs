@@ -1,7 +1,7 @@
 use std::cmp::max;
 
-use diesel::{sql_types::BigInt, ExpressionMethods, QueryDsl, QueryableByName, SelectableHelper};
-use diesel_async::{scoped_futures::ScopedFutureExt, RunQueryDsl};
+use diesel::{ExpressionMethods, QueryDsl, QueryableByName, SelectableHelper, sql_types::BigInt};
+use diesel_async::RunQueryDsl;
 use serenity::all::{CommandInteraction, CreateEmbed, EditInteractionResponse};
 
 use crate::{
@@ -40,8 +40,8 @@ impl BotCommand for OverviewCommand {
         );
 
         let mut connection = acquire_db_connection().await?;
-        let assigned_bot_instance = run_retryable_transaction(&mut connection, |connection| {
-            async move {
+        let assigned_bot_instance =
+            run_retryable_transaction(&mut connection, async |connection| {
                 let guild_id = interaction.guild_id.ok_or_else(|| {
                     TransactionRuntimeError::Rollback(Error::InvalidCommandError(String::from(
                         "This command can only be used within a guild",
@@ -56,10 +56,8 @@ impl BotCommand for OverviewCommand {
                     .first::<Option<PrivateBotInstance>>(connection)
                     .await
                     .map_err(TransactionRuntimeError::from)
-            }
-            .scope_boxed()
-        })
-        .await?;
+            })
+            .await?;
 
         if let Some(ref assigned_bot_instance) = assigned_bot_instance {
             embed = embed.field(

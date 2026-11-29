@@ -1,17 +1,5 @@
 package net.robinfriedli.aiode.persist.interceptors;
 
-import java.io.Serializable;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.stream.Collectors;
-import java.util.stream.StreamSupport;
-
-import javax.annotation.Nullable;
-
-import org.slf4j.Logger;
-
 import com.google.api.client.util.Lists;
 import com.google.common.collect.Iterables;
 import net.robinfriedli.aiode.function.CheckedConsumer;
@@ -20,6 +8,15 @@ import org.hibernate.Interceptor;
 import org.hibernate.Session;
 import org.hibernate.Transaction;
 import org.hibernate.type.Type;
+import org.slf4j.Logger;
+
+import javax.annotation.Nullable;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
+import java.util.stream.StreamSupport;
 
 /**
  * Interceptor extension that records all created, deleted and updated entities during a transaction
@@ -38,17 +35,17 @@ public abstract class CollectingInterceptor extends ChainableInterceptor {
     public abstract void afterCommit() throws Exception;
 
     @Override
-    public void onSaveChained(Object entity, Serializable id, Object[] state, String[] propertyNames, Type[] types) {
+    public void onPersistChained(Object entity, Object id, Object[] state, String[] propertyNames, Type[] types) {
         createdEntities.add(entity);
     }
 
     @Override
-    public void onDeleteChained(Object entity, Serializable id, Object[] state, String[] propertyNames, Type[] types) {
+    public void onRemoveChained(Object entity, Object id, Object[] state, String[] propertyNames, Type[] types) {
         deletedEntities.add(entity);
     }
 
     @Override
-    public void onFlushDirtyChained(Object entity, Serializable id, Object[] currentState, Object[] previousState, String[] propertyNames, Type[] types) {
+    public void onFlushDirtyChained(Object entity, Object id, Object[] currentState, Object[] previousState, String[] propertyNames, Type[] types) {
         updatedEntities.add(entity);
 
         Map<String, Object> originalState = originalEntityStates.computeIfAbsent(entity, k -> new HashMap<>());

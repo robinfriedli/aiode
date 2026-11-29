@@ -1,8 +1,8 @@
 package net.robinfriedli.aiode.audio.spotify;
 
-import com.neovisionaries.i18n.CountryCode;
 import net.robinfriedli.aiode.login.Login;
 import se.michaelthelin.spotify.SpotifyApi;
+import se.michaelthelin.spotify.enums.CountryCode;
 
 public class SpotifyContext {
 

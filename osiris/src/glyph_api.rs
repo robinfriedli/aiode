@@ -7,7 +7,7 @@ use serenity::all::UserId;
 lazy_static! {
     pub static ref GLYPH_ENDPOINT_URL: Url = Url::parse(
         &std::env::var("OSIRIS_GLYPH_ENDPOINT_URL")
-            .unwrap_or_else(|_| String::from("https://glyph.robinfriedli.net/glyphbot/"))
+            .unwrap_or_else(|_| String::from("https://filebroker.io/glyphbot/"))
     )
     .expect("OSIRIS_GLYPH_ENDPOINT_URL is not a valid URL");
 }

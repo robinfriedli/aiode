@@ -10,12 +10,16 @@ pub enum Error {
     #[error("There has been an error executing a query: '{0}'")]
     QueryError(diesel::result::Error),
     #[error("There has been an error executing a serenity request: '{0}'")]
-    SerenityError(serenity::Error),
-    #[error("You must be a [supporter](https://ko-fi.com/R5R0XAC5J) to perform this action. To be verified as a supporter, you must have the supporters role in the [aiode discord](https://discord.gg/gdc25AG). This role is assigned automatically if your Ko-fi account is connected to discord.")]
+    SerenityError(Box<serenity::Error>),
+    #[error(
+        "You must be a [supporter](https://ko-fi.com/R5R0XAC5J) to perform this action. To be verified as a supporter, you must have the supporters role in the [aiode discord](https://discord.gg/gdc25AG). This role is assigned automatically if your Ko-fi account is connected to discord."
+    )]
     UserIsNotSupporterError,
     #[error("{0}")]
     InvalidCommandError(String),
-    #[error("There is currently no private bot instance available. Check the [aiode discord](https://discord.gg/gdc25AG) to learn when new availability is added.")]
+    #[error(
+        "There is currently no private bot instance available. Check the [aiode discord](https://discord.gg/gdc25AG) to learn when new availability is added."
+    )]
     NoPrivateBotAvailableError,
 }
 
@@ -50,7 +54,7 @@ impl From<diesel::result::Error> for Error {
 
 impl From<serenity::Error> for Error {
     fn from(e: serenity::Error) -> Self {
-        Self::SerenityError(e)
+        Self::SerenityError(Box::new(e))
     }
 }
 

@@ -209,7 +209,7 @@
       <rule errorMessage="Argument 'market' may only be used with Spotify.">command.getSource().isSpotify()</rule>
       <rule errorMessage="'%3$s' is not a valid ISO 3166-1 country code">
         try {
-          com.neovisionaries.i18n.CountryCode.valueOf(value);
+          se.michaelthelin.spotify.enums.CountryCode.valueOf(value);
         } catch (IllegalArgumentException e) {
           return false;
         }
@@ -857,9 +857,9 @@ if (voiceChannel.getId() == '484071462622330889' &amp;&amp; playback.getAudioQue
       <rule errorMessage="Argument 'market' may only be used with Spotify.">command.getSource().isSpotify()</rule>
       <rule errorMessage="'%3$s' must be a valid ISO 3166-1 country code">
         try {
-        com.neovisionaries.i18n.CountryCode.valueOf(value);
+          se.michaelthelin.spotify.enums.CountryCode.valueOf(value);
         } catch (IllegalArgumentException e) {
-        return false;
+          return false;
         }
         return true;
       </rule>

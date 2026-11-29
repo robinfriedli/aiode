@@ -1,14 +1,5 @@
 package net.robinfriedli.aiode.persist.interceptors;
 
-import java.io.Serializable;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.apache.commons.lang3.tuple.Pair;
-
 import com.google.common.collect.Lists;
 import net.robinfriedli.aiode.Aiode;
 import net.robinfriedli.aiode.command.AbstractCommand;
@@ -24,11 +15,18 @@ import net.robinfriedli.aiode.entities.GuildSpecification;
 import net.robinfriedli.aiode.entities.Preset;
 import net.robinfriedli.aiode.function.HibernateInvoker;
 import net.robinfriedli.aiode.persist.qb.QueryBuilderFactory;
+import org.apache.commons.lang3.tuple.Pair;
 import org.hibernate.Interceptor;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
 import org.hibernate.Transaction;
 import org.hibernate.type.Type;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 public class GuildPropertyInterceptor extends ChainableInterceptor {
 
@@ -57,7 +55,7 @@ public class GuildPropertyInterceptor extends ChainableInterceptor {
 
     // use onFlushDirty instead of onFlushDirtyChained as exceptions should get thrown
     @Override
-    public boolean onFlushDirty(Object entity, Serializable id, Object[] currentState, Object[] previousState, String[] propertyNames, Type[] types) {
+    public boolean onFlushDirty(Object entity, Object id, Object[] currentState, Object[] previousState, String[] propertyNames, Type[] types) {
         if (entity instanceof GuildSpecification) {
             for (int i = 0; i < currentState.length; i++) {
                 String propertyName = propertyNames[i];

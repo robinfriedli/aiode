@@ -1,12 +1,5 @@
 package net.robinfriedli.aiode.command.commands.search;
 
-import java.io.IOException;
-import java.util.Collection;
-import java.util.List;
-import java.util.Objects;
-import java.util.concurrent.Callable;
-import java.util.stream.Collectors;
-
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.robinfriedli.aiode.Aiode;
 import net.robinfriedli.aiode.audio.spotify.SpotifyTrack;
@@ -30,12 +23,14 @@ import net.robinfriedli.aiode.util.SearchEngine;
 import net.robinfriedli.aiode.util.Util;
 import net.robinfriedli.stringlist.StringList;
 import org.hibernate.Session;
-import se.michaelthelin.spotify.model_objects.specification.AlbumSimplified;
-import se.michaelthelin.spotify.model_objects.specification.ArtistSimplified;
-import se.michaelthelin.spotify.model_objects.specification.Episode;
-import se.michaelthelin.spotify.model_objects.specification.PlaylistSimplified;
-import se.michaelthelin.spotify.model_objects.specification.ShowSimplified;
-import se.michaelthelin.spotify.model_objects.specification.Track;
+import se.michaelthelin.spotify.model_objects.specification.*;
+
+import java.io.IOException;
+import java.util.Collection;
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.Callable;
+import java.util.stream.Collectors;
 
 public class SearchCommand extends AbstractSourceDecidingCommand {
 
@@ -74,7 +69,7 @@ public class SearchCommand extends AbstractSourceDecidingCommand {
             throw new InvalidCommandException("No search term entered");
         }
 
-        int limit = getArgumentValueWithTypeOrElse("select", Integer.class, 20);
+        int limit = getArgumentValueWithTypeOrElse("select", Integer.class, 10);
         Callable<List<Track>> loadTrackCallable = () -> getSpotifyService().searchTrack(getCommandInput(), argumentSet("own"), limit);
         List<Track> found;
         if (argumentSet("own")) {
@@ -104,7 +99,7 @@ public class SearchCommand extends AbstractSourceDecidingCommand {
             throw new InvalidCommandException("No search term entered");
         }
 
-        int limit = getArgumentValueWithTypeOrElse("select", Integer.class, 20);
+        int limit = getArgumentValueWithTypeOrElse("select", Integer.class, 10);
         Callable<List<Episode>> loadTrackCallable = () -> getSpotifyService().searchEpisode(getCommandInput(), argumentSet("own"), limit);
         List<Episode> found;
         if (argumentSet("own")) {
@@ -118,8 +113,8 @@ public class SearchCommand extends AbstractSourceDecidingCommand {
             Util.appendEmbedList(
                 embedBuilder,
                 found,
-                episode -> episode.getName() + " - " + episode.getShow().getName() + " - " + episode.getShow().getPublisher(),
-                "Episode - Show - Publisher"
+                episode -> episode.getName() + " - " + episode.getShow().getName(),
+                "Episode - Show"
             );
 
             sendMessage(embedBuilder);
@@ -249,7 +244,7 @@ public class SearchCommand extends AbstractSourceDecidingCommand {
         }
 
         List<PlaylistSimplified> playlists;
-        int limit = getArgumentValueWithTypeOrElse("select", Integer.class, 20);
+        int limit = getArgumentValueWithTypeOrElse("select", Integer.class, 10);
         if (argumentSet("own")) {
             playlists = runWithLogin(() -> getSpotifyService().searchOwnPlaylist(getCommandInput(), limit));
         } else {
@@ -267,7 +262,7 @@ public class SearchCommand extends AbstractSourceDecidingCommand {
     }
 
     private void listSpotifyAlbum() throws Exception {
-        Integer limit = getArgumentValueWithTypeOrElse("select", Integer.class, 20);
+        Integer limit = getArgumentValueWithTypeOrElse("select", Integer.class, 10);
         Callable<List<AlbumSimplified>> loadAlbumsCallable = () -> getSpotifyService().searchAlbum(getCommandInput(), argumentSet("own"), limit);
         List<AlbumSimplified> albums;
         if (argumentSet("own")) {
@@ -298,7 +293,7 @@ public class SearchCommand extends AbstractSourceDecidingCommand {
     }
 
     private void listSpotifyShow() throws Exception {
-        int limit = getArgumentValueWithTypeOrElse("select", Integer.class, 20);
+        int limit = getArgumentValueWithTypeOrElse("select", Integer.class, 10);
         Callable<List<ShowSimplified>> loadShowsCallable = () -> getSpotifyService().searchShow(getCommandInput(), argumentSet("own"), limit);
         List<ShowSimplified> shows;
         if (argumentSet("own")) {
@@ -314,11 +309,11 @@ public class SearchCommand extends AbstractSourceDecidingCommand {
                 .filter(Objects::nonNull)
                 .map(SpotifyTrack::wrap)
                 .collect(Collectors.toList());
-            listTracks(tracks, show.getName(), show.getPublisher(), null, "show/" + show.getId());
+            listTracks(tracks, show.getName(), null, null, "show/" + show.getId());
         } else if (shows.isEmpty()) {
             throw new NoSpotifyResultsFoundException(String.format("No Spotify playlist found for '%s'", getCommandInput()));
         } else {
-            askQuestion(shows, ShowSimplified::getName, ShowSimplified::getPublisher);
+            askQuestion(shows, ShowSimplified::getName, ShowSimplified::getId);
         }
     }
 
@@ -402,7 +397,7 @@ public class SearchCommand extends AbstractSourceDecidingCommand {
                 .filter(Objects::nonNull)
                 .map(SpotifyTrack::wrap)
                 .collect(Collectors.toList());
-            listTracks(tracks, show.getName(), show.getPublisher(), null, "show/" + show.getId());
+            listTracks(tracks, show.getName(), null, null, "show/" + show.getId());
         }
     }
 

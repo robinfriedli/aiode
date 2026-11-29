@@ -1,20 +1,10 @@
 package net.robinfriedli.aiode.cron.tasks;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.util.List;
-import java.util.concurrent.TimeUnit;
-import java.util.function.Consumer;
-
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import com.google.api.client.googleapis.json.GoogleJsonResponseException;
 import com.google.common.base.Stopwatch;
 import com.google.common.base.Strings;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrack;
+import jakarta.persistence.LockModeType;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Root;
@@ -35,15 +25,23 @@ import net.robinfriedli.aiode.function.modes.SpotifyAuthorizationMode;
 import net.robinfriedli.aiode.persist.StaticSessionProvider;
 import net.robinfriedli.exec.Mode;
 import net.robinfriedli.filebroker.FilebrokerApi;
-import org.hibernate.LockMode;
-import org.hibernate.LockOptions;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
 import org.hibernate.Transaction;
 import org.quartz.JobExecutionContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import se.michaelthelin.spotify.SpotifyApi;
 
-import static net.robinfriedli.aiode.audio.spotify.SpotifyTrackBulkLoadingService.*;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+
+import static net.robinfriedli.aiode.audio.spotify.SpotifyTrackBulkLoadingService.createItem;
 
 /**
  * Task that refreshes SpotifyRedirectIndices that have not been updated in the last 2 weeks
@@ -86,7 +84,7 @@ public class RefreshSpotifyRedirectIndicesTask extends AbstractCronTask {
                 Root<SpotifyRedirectIndex> root = query.from(SpotifyRedirectIndex.class);
                 query.where(cb.lessThan(root.get("lastUpdated"), date4WeeksAgo));
                 query.orderBy(cb.asc(root.get("lastUpdated")));
-                List<SpotifyRedirectIndex> indices = session.createQuery(query).setLockOptions(new LockOptions(LockMode.PESSIMISTIC_WRITE)).getResultList();
+                List<SpotifyRedirectIndex> indices = session.createQuery(query).setLockMode(LockModeType.PESSIMISTIC_WRITE).getResultList();
 
                 if (indices.isEmpty()) {
                     return;

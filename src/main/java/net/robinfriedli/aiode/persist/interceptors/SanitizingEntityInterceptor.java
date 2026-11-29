@@ -1,10 +1,5 @@
 package net.robinfriedli.aiode.persist.interceptors;
 
-import java.io.Serializable;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Set;
-
 import com.google.common.collect.Lists;
 import jakarta.persistence.FlushModeType;
 import net.robinfriedli.aiode.boot.SpringPropertiesConfig;
@@ -15,7 +10,12 @@ import net.robinfriedli.aiode.persist.StaticSessionProvider;
 import net.robinfriedli.aiode.persist.qb.QueryBuilderFactory;
 import net.robinfriedli.aiode.util.Util;
 import org.hibernate.Interceptor;
+import org.hibernate.query.QueryFlushMode;
 import org.hibernate.type.Type;
+
+import java.util.Iterator;
+import java.util.List;
+import java.util.Set;
 
 /**
  * Interceptor that performs additional actions for entities implementing the {@link SanitizedEntity} interface, such as
@@ -34,9 +34,8 @@ public class SanitizingEntityInterceptor extends ChainableInterceptor {
     }
 
     @Override
-    public boolean onSave(Object entity, Serializable id, Object[] state, String[] propertyNames, Type[] types) {
-        if (entity instanceof SanitizedEntity) {
-            SanitizedEntity sanitizedEntity = (SanitizedEntity) entity;
+    public boolean onPersist(Object entity, Object id, Object[] state, String[] propertyNames, Type[] types) {
+        if (entity instanceof SanitizedEntity sanitizedEntity) {
             Set<SanitizedEntity.IdentifierFormattingRule> identifierFormattingRules = sanitizedEntity.getIdentifierFormattingRules();
 
             for (SanitizedEntity.IdentifierFormattingRule identifierFormattingRule : identifierFormattingRules) {
@@ -47,13 +46,12 @@ public class SanitizingEntityInterceptor extends ChainableInterceptor {
                 }
             }
         }
-        return super.onSave(entity, id, state, propertyNames, types);
+        return super.onPersist(entity, id, state, propertyNames, types);
     }
 
     @Override
-    public void onSaveChained(Object entity, Serializable id, Object[] state, String[] propertyNames, Type[] types) {
-        if (entity instanceof SanitizedEntity) {
-            SanitizedEntity sanitizedEntity = (SanitizedEntity) entity;
+    public void onPersistChained(Object entity, Object id, Object[] state, String[] propertyNames, Type[] types) {
+        if (entity instanceof SanitizedEntity sanitizedEntity) {
             sanitizedEntity.addCountUnit(countUnits, queryBuilderFactory, springPropertiesConfig);
 
             String identifier = sanitizedEntity.getIdentifier();
@@ -71,11 +69,11 @@ public class SanitizingEntityInterceptor extends ChainableInterceptor {
     }
 
     @Override
-    public void preFlush(Iterator entities) {
+    public void preFlush(Iterator<Object> entities) {
         StaticSessionProvider.consumeSession(session -> {
             for (SanitizedEntity.CountUnit countUnit : countUnits) {
                 if (countUnit.getMaxEntityCount() > 0) {
-                    Long count = countUnit.getCountQueryProducer().apply(session).build(session).setFlushMode(FlushModeType.COMMIT).uniqueResult();
+                    Long count = countUnit.getCountQueryProducer().apply(session).build(session).setQueryFlushMode(QueryFlushMode.NO_FLUSH).uniqueResult();
 
                     if (count > countUnit.getMaxEntityCount()) {
                         throw new InvalidCommandException(countUnit.getErrorMessage());

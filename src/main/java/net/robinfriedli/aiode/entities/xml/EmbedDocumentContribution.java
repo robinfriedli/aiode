@@ -1,7 +1,5 @@
 package net.robinfriedli.aiode.entities.xml;
 
-import javax.annotation.Nullable;
-
 import groovy.lang.GroovyShell;
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.robinfriedli.aiode.Aiode;
@@ -10,6 +8,8 @@ import net.robinfriedli.jxp.api.XmlElement;
 import net.robinfriedli.jxp.collections.NodeList;
 import net.robinfriedli.jxp.persist.Context;
 import org.w3c.dom.Element;
+
+import javax.annotation.Nullable;
 
 public class EmbedDocumentContribution extends AbstractXmlElement {
 
@@ -33,8 +33,8 @@ public class EmbedDocumentContribution extends AbstractXmlElement {
 
     public EmbedBuilder buildEmbed() {
         Aiode aiode = Aiode.get();
-        groovyShell.setProperty("aiode", aiode);
-        groovyShell.setProperty("properties", aiode.getSpringPropertiesConfig());
+        groovyShell.setVariable("aiode", aiode);
+        groovyShell.setVariable("properties", aiode.getSpringPropertiesConfig());
 
         String title = getAttribute("title").getValue();
         String description = getAttribute("description").getValue();

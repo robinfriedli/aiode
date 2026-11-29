@@ -1,17 +1,5 @@
 package net.robinfriedli.aiode.command.commands;
 
-import java.io.IOException;
-import java.util.List;
-import java.util.concurrent.Callable;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.apache.commons.validator.routines.UrlValidator;
-
 import com.google.common.base.Strings;
 import com.sedmelluq.discord.lavaplayer.track.AudioItem;
 import com.sedmelluq.discord.lavaplayer.track.AudioPlaylist;
@@ -24,17 +12,7 @@ import net.robinfriedli.aiode.audio.exec.TrackLoadingExecutor;
 import net.robinfriedli.aiode.audio.playables.PlayableContainer;
 import net.robinfriedli.aiode.audio.playables.PlayableContainerManager;
 import net.robinfriedli.aiode.audio.playables.PlayableFactory;
-import net.robinfriedli.aiode.audio.playables.containers.AudioTrackPlayableContainer;
-import net.robinfriedli.aiode.audio.playables.containers.EpisodePlayableContainer;
-import net.robinfriedli.aiode.audio.playables.containers.FilebrokerPostCollectionPlayableContainer;
-import net.robinfriedli.aiode.audio.playables.containers.FilebrokerPostPlayableContainer;
-import net.robinfriedli.aiode.audio.playables.containers.PlaylistPlayableContainer;
-import net.robinfriedli.aiode.audio.playables.containers.SinglePlayableContainer;
-import net.robinfriedli.aiode.audio.playables.containers.SpotifyAlbumSimplifiedPlayableContainer;
-import net.robinfriedli.aiode.audio.playables.containers.SpotifyPlaylistSimplifiedPlayableContainer;
-import net.robinfriedli.aiode.audio.playables.containers.SpotifyShowSimplifiedPlayableContainer;
-import net.robinfriedli.aiode.audio.playables.containers.TrackPlayableContainer;
-import net.robinfriedli.aiode.audio.playables.containers.YouTubePlaylistPlayableContainer;
+import net.robinfriedli.aiode.audio.playables.containers.*;
 import net.robinfriedli.aiode.audio.spotify.SpotifyService;
 import net.robinfriedli.aiode.audio.spotify.SpotifyTrackResultHandler;
 import net.robinfriedli.aiode.audio.spotify.SpotifyUri;
@@ -45,24 +23,22 @@ import net.robinfriedli.aiode.command.CommandContext;
 import net.robinfriedli.aiode.command.CommandManager;
 import net.robinfriedli.aiode.entities.Playlist;
 import net.robinfriedli.aiode.entities.xml.CommandContribution;
-import net.robinfriedli.aiode.exceptions.CommandRuntimeException;
-import net.robinfriedli.aiode.exceptions.InvalidCommandException;
-import net.robinfriedli.aiode.exceptions.NoResultsFoundException;
-import net.robinfriedli.aiode.exceptions.NoSpotifyResultsFoundException;
-import net.robinfriedli.aiode.exceptions.UnavailableResourceException;
+import net.robinfriedli.aiode.exceptions.*;
 import net.robinfriedli.aiode.filebroker.FilebrokerPlayableWrapper;
 import net.robinfriedli.aiode.util.SearchEngine;
 import net.robinfriedli.filebroker.FilebrokerApi;
 import net.robinfriedli.stringlist.StringList;
+import org.apache.commons.validator.routines.UrlValidator;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
-import se.michaelthelin.spotify.model_objects.specification.AlbumSimplified;
-import se.michaelthelin.spotify.model_objects.specification.ArtistSimplified;
-import se.michaelthelin.spotify.model_objects.specification.Episode;
-import se.michaelthelin.spotify.model_objects.specification.PlaylistSimplified;
-import se.michaelthelin.spotify.model_objects.specification.ShowSimplified;
-import se.michaelthelin.spotify.model_objects.specification.Track;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import se.michaelthelin.spotify.model_objects.specification.*;
+
+import java.io.IOException;
+import java.util.List;
+import java.util.concurrent.*;
 
 public abstract class AbstractPlayableLoadingCommand extends AbstractSourceDecidingCommand {
 
@@ -250,7 +226,7 @@ public abstract class AbstractPlayableLoadingCommand extends AbstractSourceDecid
     private void loadSpotifyList(AudioManager audioManager) throws Exception {
         Callable<Void> callable = () -> {
             List<PlaylistSimplified> found;
-            int limit = getArgumentValueWithTypeOrElse("select", Integer.class, 20);
+            int limit = getArgumentValueWithTypeOrElse("select", Integer.class, 10);
             if (argumentSet("own")) {
                 found = getSpotifyService().searchOwnPlaylist(getCommandInput(), limit);
             } else {
@@ -279,7 +255,7 @@ public abstract class AbstractPlayableLoadingCommand extends AbstractSourceDecid
     }
 
     private void loadSpotifyAlbum(AudioManager audioManager) throws Exception {
-        int limit = getArgumentValueWithTypeOrElse("select", Integer.class, 20);
+        int limit = getArgumentValueWithTypeOrElse("select", Integer.class, 10);
         Callable<List<AlbumSimplified>> albumLoadCallable = () -> getSpotifyService().searchAlbum(getCommandInput(), argumentSet("own"), limit);
         List<AlbumSimplified> albums;
         if (argumentSet("own")) {
@@ -301,7 +277,7 @@ public abstract class AbstractPlayableLoadingCommand extends AbstractSourceDecid
     }
 
     private void loadTrack(AudioManager audioManager) throws Exception {
-        int limit = getArgumentValueWithTypeOrElse("select", Integer.class, 20);
+        int limit = getArgumentValueWithTypeOrElse("select", Integer.class, 10);
         Callable<List<Track>> loadTrackCallable = () -> getSpotifyService().searchTrack(getCommandInput(), argumentSet("own"), limit);
         List<Track> found;
         if (argumentSet("own")) {
@@ -340,7 +316,7 @@ public abstract class AbstractPlayableLoadingCommand extends AbstractSourceDecid
             case null ->
                 throw new NoResultsFoundException(String.format("No soundcloud track found for '%s'", commandInput));
             case AudioPlaylist audioPlaylist -> {
-                int limit = getArgumentValueWithTypeOrElse("select", Integer.class, 20);
+                int limit = getArgumentValueWithTypeOrElse("select", Integer.class, 10);
                 List<AudioTrack> tracks = audioPlaylist.getTracks();
 
                 if (tracks.isEmpty()) {
@@ -359,7 +335,7 @@ public abstract class AbstractPlayableLoadingCommand extends AbstractSourceDecid
     }
 
     private void loadSpotifyEpisode(AudioManager audioManager) throws Exception {
-        int limit = getArgumentValueWithTypeOrElse("select", Integer.class, 20);
+        int limit = getArgumentValueWithTypeOrElse("select", Integer.class, 10);
         Callable<List<Episode>> loadTrackCallable = () -> getSpotifyService().searchEpisode(getCommandInput(), argumentSet("own"), limit);
         List<Episode> found;
         if (argumentSet("own")) {
@@ -378,7 +354,7 @@ public abstract class AbstractPlayableLoadingCommand extends AbstractSourceDecid
     }
 
     private void loadSpotifyShow(AudioManager audioManager) throws Exception {
-        int limit = getArgumentValueWithTypeOrElse("select", Integer.class, 20);
+        int limit = getArgumentValueWithTypeOrElse("select", Integer.class, 10);
         Callable<List<ShowSimplified>> albumLoadCallable = () -> getSpotifyService().searchShow(getCommandInput(), argumentSet("own"), limit);
         List<ShowSimplified> shows;
         if (argumentSet("own")) {
@@ -395,7 +371,7 @@ public abstract class AbstractPlayableLoadingCommand extends AbstractSourceDecid
         } else if (shows.isEmpty()) {
             throw new NoSpotifyResultsFoundException(String.format("No shows found for '%s'", getCommandInput()));
         } else {
-            askQuestion(shows, ShowSimplified::getName, ShowSimplified::getPublisher);
+            askQuestion(shows, ShowSimplified::getName, ShowSimplified::getId);
         }
     }
 
@@ -450,7 +426,7 @@ public abstract class AbstractPlayableLoadingCommand extends AbstractSourceDecid
         CompletableFuture<FilebrokerApi.SearchResult> searchResultCompletableFuture;
         String query = getCommandInput();
         if (argumentSet("select")) {
-            Integer select = getArgumentValueWithTypeOrElse("select", Integer.class, 20);
+            Integer select = getArgumentValueWithTypeOrElse("select", Integer.class, 10);
             searchResultCompletableFuture = filebrokerApi.searchPostsAsync(query, null, select);
         } else {
             searchResultCompletableFuture = filebrokerApi.searchPostsAsync(query, null, 1);
@@ -493,7 +469,7 @@ public abstract class AbstractPlayableLoadingCommand extends AbstractSourceDecid
         CompletableFuture<FilebrokerApi.SearchResult> searchResultCompletableFuture;
         String query = getCommandInput();
         if (argumentSet("select")) {
-            Integer select = getArgumentValueWithTypeOrElse("select", Integer.class, 20);
+            Integer select = getArgumentValueWithTypeOrElse("select", Integer.class, 10);
             searchResultCompletableFuture = filebrokerApi.searchPostCollectionsAsync(query, null, select);
         } else {
             searchResultCompletableFuture = filebrokerApi.searchPostCollectionsAsync(query, null, 1);

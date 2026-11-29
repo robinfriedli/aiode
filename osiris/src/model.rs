@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use diesel::{
-    sql_types::{BigInt, Bool, Integer, Nullable, Timestamptz, VarChar},
     Associations, Identifiable, Insertable, Queryable, QueryableByName, Selectable,
+    sql_types::{BigInt, Bool, Integer, Nullable, Timestamptz, VarChar},
 };
 use serde::Serialize;
 

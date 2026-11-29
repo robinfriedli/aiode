@@ -39,14 +39,13 @@ public class UploadCommand extends AbstractCommand {
                 throw new InvalidCommandException("Playlist " + name + " has no Spotify tracks.");
             }
 
-            String userId = spotifyApi.getCurrentUsersProfile().build().execute().getId();
-            se.michaelthelin.spotify.model_objects.specification.Playlist spotifyPlaylist = spotifyApi.createPlaylist(userId, name).build().execute();
+            se.michaelthelin.spotify.model_objects.specification.Playlist spotifyPlaylist = spotifyApi.createPlaylist(name).build().execute();
             uploadedPlaylistName = spotifyPlaylist.getName();
             String playlistId = spotifyPlaylist.getId();
             List<String> trackUris = tracks.stream().map(SpotifyTrack::getUri).collect(Collectors.toList());
             List<List<String>> sequences = Lists.partition(trackUris, 90);
             for (List<String> sequence : sequences) {
-                spotifyApi.addItemsToPlaylist(playlistId, sequence.toArray(new String[0])).build().execute();
+                spotifyApi.addItemsToPlaylist(playlistId).uris(sequence).build().execute();
             }
 
             return null;

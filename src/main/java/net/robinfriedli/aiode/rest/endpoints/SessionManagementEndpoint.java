@@ -125,8 +125,8 @@ public class SessionManagementEndpoint {
                 textChannel = guildManager.getDefaultTextChannelForGuild(guild);
                 TextChannel finalTextChannel = textChannel;
                 hibernateComponent.consumeSession(session -> {
-                    clientSession.setTextChannelId(finalTextChannel.getIdLong());
-                    session.update(clientSession);
+                    ClientSession managedClientSession = session.find(ClientSession.class, clientSession.getPk());
+                    managedClientSession.setTextChannelId(finalTextChannel.getIdLong());
                 });
             }
 

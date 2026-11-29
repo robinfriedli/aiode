@@ -1,6 +1,5 @@
 package net.robinfriedli.aiode.command.interceptor.interceptors;
 
-import com.neovisionaries.i18n.CountryCode;
 import net.robinfriedli.aiode.Aiode;
 import net.robinfriedli.aiode.audio.spotify.SpotifyContext;
 import net.robinfriedli.aiode.command.AbstractCommand;
@@ -12,6 +11,7 @@ import net.robinfriedli.aiode.concurrent.ThreadContext;
 import net.robinfriedli.aiode.entities.xml.CommandInterceptorContribution;
 import net.robinfriedli.aiode.login.Login;
 import net.robinfriedli.aiode.login.LoginManager;
+import se.michaelthelin.spotify.enums.CountryCode;
 
 public class SpotifyContextInterceptor extends AbstractChainableCommandInterceptor {
 

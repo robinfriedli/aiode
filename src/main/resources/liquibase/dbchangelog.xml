@@ -1212,4 +1212,7 @@ See application.properties -> spring.liquibase.contexts
       <column name="initialized" valueBoolean="true"/>
     </update>
   </changeSet>
+    <changeSet author="robin (generated)" id="1795892619294-1">
+        <addNotNullConstraint columnDataType="varchar(255)" columnName="unique_id" tableName="script_usage" validate="true"/>
+    </changeSet>
 </databaseChangeLog>

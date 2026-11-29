@@ -1,33 +1,24 @@
 package net.robinfriedli.aiode.entities;
 
-import java.io.Serializable;
-import java.time.OffsetDateTime;
-import java.util.Set;
-
-import javax.annotation.Nullable;
-
 import com.google.api.client.util.Sets;
-import jakarta.persistence.Cacheable;
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.ForeignKey;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.ManyToOne;
-import jakarta.persistence.OneToMany;
-import jakarta.persistence.Table;
+import jakarta.persistence.*;
 import jakarta.validation.constraints.Size;
 import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.sharding.ShardManager;
 import org.hibernate.annotations.Cache;
 import org.hibernate.annotations.CacheConcurrencyStrategy;
+import org.hibernate.annotations.DynamicUpdate;
+
+import javax.annotation.Nullable;
+import java.io.Serializable;
+import java.time.OffsetDateTime;
+import java.util.Set;
 
 @Entity
 @Table(name = "guild_specification")
 @Cacheable
 @Cache(usage = CacheConcurrencyStrategy.READ_WRITE)
+@DynamicUpdate
 public class GuildSpecification implements Serializable {
 
     @Id
