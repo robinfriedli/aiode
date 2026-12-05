@@ -1,16 +1,14 @@
 package net.robinfriedli.aiode.audio.youtube;
 
-import java.util.concurrent.TimeUnit;
+import net.robinfriedli.aiode.audio.spotify.SpotifyTrack;
 
 import javax.annotation.Nullable;
-
-import net.robinfriedli.aiode.audio.AbstractSoftCachedPlayable;
-import net.robinfriedli.aiode.audio.spotify.SpotifyTrack;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Represents a fully loaded YouTube video
  */
-public class YouTubeVideoImpl extends AbstractSoftCachedPlayable implements YouTubeVideo {
+public class YouTubeVideoImpl extends AbstractYouTubeVideo {
 
     private final String title;
     private final String id;

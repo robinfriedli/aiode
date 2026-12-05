@@ -1,11 +1,13 @@
 package net.robinfriedli.aiode.audio.exec;
 
+import net.robinfriedli.aiode.Aiode;
+import net.robinfriedli.aiode.audio.youtube.YouTubePlaylist;
+import net.robinfriedli.aiode.audio.youtube.YouTubeService;
+
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
-
-import net.robinfriedli.aiode.audio.youtube.YouTubePlaylist;
-import net.robinfriedli.aiode.audio.youtube.YouTubeService;
 
 public class YouTubePlaylistPopulationRunnable implements TrackLoadingRunnable<YouTubePlaylist> {
 
@@ -17,7 +19,7 @@ public class YouTubePlaylistPopulationRunnable implements TrackLoadingRunnable<Y
     }
 
     public YouTubePlaylistPopulationRunnable(List<YouTubePlaylist> youTubePlaylistsToLoad, YouTubeService youTubeService) {
-        this.youTubePlaylistsToLoad = youTubePlaylistsToLoad;
+        this.youTubePlaylistsToLoad = new ArrayList<>(youTubePlaylistsToLoad);
         this.youTubeService = youTubeService;
     }
 
@@ -33,11 +35,15 @@ public class YouTubePlaylistPopulationRunnable implements TrackLoadingRunnable<Y
 
     @Override
     public void handleCancellation() {
-        youTubePlaylistsToLoad.forEach(YouTubePlaylist::cancelLoading);
+        youTubePlaylistsToLoad.forEach(playlist -> {
+            playlist.cancelLoading();
+            playlist.getVideos().forEach(video -> video.completeFilebrokerRedirect(null));
+        });
     }
 
     @Override
     public void loadItem(YouTubePlaylist item) throws Exception {
         youTubeService.populateList(item);
+        new YouTubeVideoRedirectionRunnable(Aiode.get().getFilebrokerApi(), item.getVideos()).doRun();
     }
 }

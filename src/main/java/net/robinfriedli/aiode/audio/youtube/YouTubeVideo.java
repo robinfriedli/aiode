@@ -1,20 +1,16 @@
 package net.robinfriedli.aiode.audio.youtube;
 
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-
-import javax.annotation.Nullable;
-
 import net.dv8tion.jda.api.entities.User;
 import net.robinfriedli.aiode.audio.Playable;
 import net.robinfriedli.aiode.audio.spotify.SpotifyTrack;
-import net.robinfriedli.aiode.entities.Episode;
-import net.robinfriedli.aiode.entities.Playlist;
-import net.robinfriedli.aiode.entities.PlaylistItem;
-import net.robinfriedli.aiode.entities.Song;
-import net.robinfriedli.aiode.entities.Video;
+import net.robinfriedli.aiode.entities.*;
 import net.robinfriedli.aiode.exceptions.UnavailableResourceException;
+import net.robinfriedli.aiode.filebroker.FilebrokerPlayableWrapper;
 import org.hibernate.Session;
+
+import javax.annotation.Nullable;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * Interface for all classes that may represent a YouTube video. Currently implemented by {@link YouTubeVideoImpl}
@@ -22,6 +18,18 @@ import org.hibernate.Session;
  * asynchronously. This interface extends {@link Playable}, meaning it can be added to the queued and be played directly.
  */
 public interface YouTubeVideo extends Playable {
+
+    /**
+     * Schedule a redirect only once for this playable instance.
+     */
+    boolean prepareFilebrokerRedirect();
+
+    /**
+     * Complete the redirect, including the no-match/cancellation case.
+     */
+    void completeFilebrokerRedirect(@Nullable FilebrokerPlayableWrapper post);
+
+    boolean isRedirectedToFilebroker();
 
     /**
      * @return the id of the YouTube video, throwing an {@link UnavailableResourceException} if cancelled

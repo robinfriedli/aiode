@@ -1,16 +1,6 @@
 package net.robinfriedli.aiode.audio.youtube;
 
-import java.util.concurrent.CancellationException;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-
-import javax.annotation.Nullable;
-
 import net.robinfriedli.aiode.Aiode;
-import net.robinfriedli.aiode.audio.AbstractSoftCachedPlayable;
 import net.robinfriedli.aiode.audio.Playable;
 import net.robinfriedli.aiode.audio.spotify.SpotifyRedirectService;
 import net.robinfriedli.aiode.audio.spotify.SpotifyTrack;
@@ -20,11 +10,14 @@ import net.robinfriedli.aiode.function.CheckedConsumer;
 import net.robinfriedli.aiode.persist.StaticSessionProvider;
 import org.hibernate.Session;
 
+import javax.annotation.Nullable;
+import java.util.concurrent.*;
+
 /**
  * YouTube video when the data has not been loaded yet. This is used for YouTube playlist elements or Spotify tracks that
  * need to be redirected.
  */
-public class HollowYouTubeVideo extends AbstractSoftCachedPlayable implements YouTubeVideo {
+public class HollowYouTubeVideo extends AbstractYouTubeVideo {
 
     private final CompletableFuture<String> title;
     private final CompletableFuture<String> id;

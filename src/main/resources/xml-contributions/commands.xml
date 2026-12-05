@@ -824,6 +824,56 @@ if (voiceChannel.getId() == '484071462622330889' &amp;&amp; playback.getAudioQue
     </argument>
   </command>
 
+  <command identifier="transfer"
+           implementation="net.robinfriedli.aiode.command.commands.playlistmanagement.TransferCommand"
+           requiresInput="false"
+           category="PLAYLIST_MANAGEMENT"
+           description="Schedule transfers of Spotify tracks or YouTube videos to filebroker. Supports local playlists, Spotify playlists and albums, and YouTube playlists. Playlist and album transfers with multiple transferable items synchronize a shared filebroker collection when all items have been resolved. Subsequent transfers of the same source update that collection. Run without input to show this server's transfer history. Only supporters and bot administrators can submit transfers.">
+    <argument identifier="status" description="Show transfer statuses for this server.">
+      <excludes argument="spotify"/>
+      <excludes argument="youtube"/>
+      <excludes argument="local"/>
+      <excludes argument="list"/>
+      <excludes argument="album"/>
+      <excludes argument="own"/>
+      <excludes argument="select"/>
+    </argument>
+    <argument identifier="spotify" requiresInput="true" description="Search Spotify tracks, playlists or albums.">
+      <excludes argument="youtube"/>
+      <excludes argument="local"/>
+    </argument>
+    <argument identifier="youtube" requiresInput="true" description="Search YouTube videos or playlists.">
+      <excludes argument="spotify"/>
+      <excludes argument="local"/>
+      <excludes argument="album"/>
+      <excludes argument="own"/>
+    </argument>
+    <argument identifier="local" requiresInput="true" description="Transfer a local aiode playlist.">
+      <requires argument="list"/>
+      <excludes argument="spotify"/>
+      <excludes argument="youtube"/>
+      <excludes argument="own"/>
+      <excludes argument="select"/>
+    </argument>
+    <argument identifier="list" requiresInput="true" description="Search for a playlist. Not required for playlist URLs. For YouTube video URLs with a playlist ID, select the playlist instead of the video.">
+      <excludes argument="album"/>
+    </argument>
+    <argument identifier="album" requiresInput="true" description="Search for a Spotify album.">
+      <excludes argument="list"/>
+      <excludes argument="youtube"/>
+    </argument>
+    <argument identifier="own" requiresInput="true" description="Limit Spotify search to the current user's library, or use their login to resolve a playlist URL."/>
+    <argument identifier="select" requiresInput="true" valueType="java.lang.Integer" description="Choose from multiple search results (1 to 10).">
+      <valueCheck errorMessage="Selection limit must be between 1 and 10" check="value &gt; 0 &amp;&amp; value &lt;= 10"/>
+    </argument>
+    <example title="Transfer a Spotify share link">%1$stransfer https://open.spotify.com/track/4Yf5bqU3NK4kNOypcrLYwU?si=7d678370a6ba4715</example>
+    <example title="Transfer a Spotify track">%1$stransfer %2$sspotify Numb Linkin Park</example>
+    <example title="Transfer a YouTube link">%1$stransfer https://youtu.be/dQw4w9WgXcQ</example>
+    <example title="Transfer a local playlist and create a collection">%1$stransfer %2$slocal %2$slist my list</example>
+    <example title="Transfer a Spotify album">%1$stransfer %2$sspotify %2$salbum Meteora Linkin Park</example>
+    <example title="Show transfer history">%1$stransfer %2$sstatus</example>
+  </command>
+
   <!-- abstract super commands -->
   <abstractCommand class="net.robinfriedli.aiode.command.commands.AbstractPlayableLoadingCommand">
     <argument identifier="list" requiresInput="true" description="Search for a youtube, spotify or aiode playlist or filebroker collection. Note that this argument is only required when searching, not when entering a URL."/>

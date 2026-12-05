@@ -20,6 +20,7 @@ import net.robinfriedli.aiode.entities.SpotifyRedirectIndex;
 import net.robinfriedli.aiode.entities.SpotifyRedirectIndexModificationLock;
 import net.robinfriedli.aiode.exceptions.CommandRuntimeException;
 import net.robinfriedli.aiode.exceptions.UnavailableResourceException;
+import net.robinfriedli.aiode.filebroker.FilebrokerUploaderPolicy;
 import net.robinfriedli.aiode.function.modes.HibernateTransactionMode;
 import net.robinfriedli.aiode.function.modes.SpotifyAuthorizationMode;
 import net.robinfriedli.aiode.persist.StaticSessionProvider;
@@ -158,6 +159,13 @@ public class RefreshSpotifyRedirectIndicesTask extends AbstractCronTask {
         @Override
         public void accept(SpotifyTrack track) {
             try {
+                // Preserve redirects to posts created by our own account or the system user.
+                // Transient filebroker failures must not cause an existing mapping to be discarded.
+                Long postPk = index.getFileBrokerPk();
+                if (postPk != null && FilebrokerUploaderPolicy.isProtectedMapping(Aiode.get().getFilebrokerApi(), postPk)) {
+                    index.setLastUpdated(LocalDate.now());
+                    return;
+                }
                 if (track == null) {
                     session.remove(index);
                     return;

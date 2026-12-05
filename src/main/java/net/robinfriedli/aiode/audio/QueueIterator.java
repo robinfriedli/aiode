@@ -1,14 +1,5 @@
 package net.robinfriedli.aiode.audio;
 
-import java.awt.Color;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ThreadFactory;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
-
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import com.sedmelluq.discord.lavaplayer.player.AudioPlayer;
 import com.sedmelluq.discord.lavaplayer.player.event.AudioEventAdapter;
 import com.sedmelluq.discord.lavaplayer.source.soundcloud.SoundCloudAudioTrack;
@@ -40,6 +31,14 @@ import net.robinfriedli.aiode.util.EmojiConstants;
 import net.robinfriedli.threadpool.ThreadPool;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.awt.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Iterator to iterate the queue automatically when a track ends or fails loading. The current QueueIterator is registered
@@ -288,7 +287,8 @@ public class QueueIterator extends AudioEventAdapter {
 
     private boolean isYouTubeBanError(@Nullable Playable track, Throwable e) {
         return e.getMessage() != null
-            && (track instanceof YouTubeVideo || (track instanceof SpotifyTrackRedirect spotifyTrackRedirect && spotifyTrackRedirect.isYouTube()))
+            && ((track instanceof YouTubeVideo video && !video.isRedirectedToFilebroker())
+            || (track instanceof SpotifyTrackRedirect spotifyTrackRedirect && spotifyTrackRedirect.isYouTube()))
             && (e.getMessage().contains("not a bot") || e.getMessage().contains("403"));
     }
 

@@ -393,9 +393,9 @@ public abstract class AbstractPlayableLoadingCommand extends AbstractSourceDecid
 
             List<YouTubeVideo> youTubeVideos = youTubeService.searchSeveralVideos(limit, getCommandInput());
             if (youTubeVideos.size() == 1) {
-                Playable playable = youTubeVideos.get(0);
-                loadedTrack = playable;
-                handleResult(new SinglePlayableContainer(playable), playableFactory);
+                YouTubeVideo video = youTubeVideos.get(0);
+                loadedTrack = video;
+                handleResult(new YouTubeVideoPlayableContainer(video), playableFactory);
             } else if (youTubeVideos.isEmpty()) {
                 throw new NoResultsFoundException(String.format("No YouTube video found for '%s'", getCommandInput()));
             } else {
@@ -411,7 +411,7 @@ public abstract class AbstractPlayableLoadingCommand extends AbstractSourceDecid
         } else {
             YouTubeVideo youTubeVideo = youTubeService.searchVideo(getCommandInput());
             loadedTrack = youTubeVideo;
-            handleResult(new SinglePlayableContainer(youTubeVideo), playableFactory);
+            handleResult(new YouTubeVideoPlayableContainer(youTubeVideo), playableFactory);
         }
     }
 

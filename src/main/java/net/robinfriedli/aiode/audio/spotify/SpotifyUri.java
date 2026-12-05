@@ -1,22 +1,17 @@
 package net.robinfriedli.aiode.audio.spotify;
 
-import java.util.regex.Pattern;
-
 import net.robinfriedli.aiode.audio.playables.PlayableContainer;
 import net.robinfriedli.aiode.audio.playables.PlayableFactory;
-import net.robinfriedli.aiode.audio.playables.containers.EpisodePlayableContainer;
-import net.robinfriedli.aiode.audio.playables.containers.SpotifyAlbumPlayableContainer;
-import net.robinfriedli.aiode.audio.playables.containers.SpotifyPlaylistPlayableContainer;
-import net.robinfriedli.aiode.audio.playables.containers.SpotifyShowPlayableContainer;
-import net.robinfriedli.aiode.audio.playables.containers.TrackPlayableContainer;
+import net.robinfriedli.aiode.audio.playables.containers.*;
 import net.robinfriedli.aiode.exceptions.InvalidCommandException;
 import net.robinfriedli.aiode.function.SpotifyInvoker;
 import se.michaelthelin.spotify.exceptions.detailed.NotFoundException;
-import se.michaelthelin.spotify.model_objects.specification.Album;
-import se.michaelthelin.spotify.model_objects.specification.Episode;
-import se.michaelthelin.spotify.model_objects.specification.Playlist;
-import se.michaelthelin.spotify.model_objects.specification.Show;
-import se.michaelthelin.spotify.model_objects.specification.Track;
+import se.michaelthelin.spotify.model_objects.specification.*;
+
+import javax.annotation.Nullable;
+import java.net.URI;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * class to recognise, parse and load Spotify URIs. Currently Spotify URIs that point directly to a track, playlist or
@@ -25,6 +20,9 @@ import se.michaelthelin.spotify.model_objects.specification.Track;
 public class SpotifyUri {
 
     private static final Pattern URI_REGEX = Pattern.compile("spotify:(track|album|playlist|episode|show):[a-zA-Z0-9]{22}");
+    private static final Pattern URL_PATH_REGEX = Pattern.compile(
+        "/(?:(?:intl-[^/]+|embed)/)*(?:user/[^/]+/)?(track|album|playlist|episode|show)/([a-zA-Z0-9]{22})/?"
+    );
 
     private final String id;
     private final Type type;
@@ -48,6 +46,23 @@ public class SpotifyUri {
 
     public static SpotifyUri parse(String uri) {
         return new SpotifyUri(uri);
+    }
+
+    /**
+     * Parse a Spotify web URL, returning null for URLs not belonging to spotify.
+     */
+    @Nullable
+    public static SpotifyUri parseUrl(URI uri) {
+        if (!"open.spotify.com".equalsIgnoreCase(uri.getHost())) {
+            return null;
+        }
+
+        Matcher matcher = URL_PATH_REGEX.matcher(uri.getPath());
+        if (!matcher.matches()) {
+            throw new InvalidCommandException("Expected a Spotify track, album, playlist, episode or show URL");
+        }
+
+        return parse("spotify:" + matcher.group(1) + ":" + matcher.group(2));
     }
 
     public static boolean isSpotifyUri(String s) {

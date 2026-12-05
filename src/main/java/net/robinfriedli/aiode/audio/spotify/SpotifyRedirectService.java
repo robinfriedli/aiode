@@ -1,28 +1,5 @@
 package net.robinfriedli.aiode.audio.spotify;
 
-import java.io.IOException;
-import java.rmi.RemoteException;
-import java.time.LocalDate;
-import java.time.Month;
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-import java.util.function.BiConsumer;
-
-import javax.annotation.Nullable;
-
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.apache.commons.text.similarity.LevenshteinDistance;
-
 import com.google.common.base.Strings;
 import com.sedmelluq.discord.lavaplayer.track.AudioItem;
 import com.sedmelluq.discord.lavaplayer.track.AudioPlaylist;
@@ -31,6 +8,7 @@ import net.robinfriedli.aiode.Aiode;
 import net.robinfriedli.aiode.audio.AudioTrackLoader;
 import net.robinfriedli.aiode.audio.UrlPlayable;
 import net.robinfriedli.aiode.audio.youtube.HollowYouTubeVideo;
+import net.robinfriedli.aiode.audio.youtube.YouTubeRedirectService;
 import net.robinfriedli.aiode.audio.youtube.YouTubeService;
 import net.robinfriedli.aiode.audio.youtube.YouTubeVideo;
 import net.robinfriedli.aiode.boot.ShutdownableExecutorService;
@@ -39,15 +17,28 @@ import net.robinfriedli.aiode.entities.SpotifyRedirectIndex;
 import net.robinfriedli.aiode.entities.SpotifyRedirectIndexModificationLock;
 import net.robinfriedli.aiode.exceptions.UnavailableResourceException;
 import net.robinfriedli.aiode.filebroker.FilebrokerPlayableWrapper;
+import net.robinfriedli.aiode.filebroker.FilebrokerUploaderPolicy;
 import net.robinfriedli.aiode.function.HibernateInvoker;
 import net.robinfriedli.aiode.persist.StaticSessionProvider;
 import net.robinfriedli.filebroker.FilebrokerApi;
+import org.apache.commons.text.similarity.LevenshteinDistance;
 import org.hibernate.Session;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import se.michaelthelin.spotify.model_objects.specification.AlbumSimplified;
 import se.michaelthelin.spotify.model_objects.specification.ArtistSimplified;
 import se.michaelthelin.spotify.model_objects.specification.ShowSimplified;
 
-import static net.robinfriedli.aiode.entities.SpotifyRedirectIndex.*;
+import javax.annotation.Nullable;
+import java.io.IOException;
+import java.rmi.RemoteException;
+import java.time.LocalDate;
+import java.time.Month;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.BiConsumer;
+
+import static net.robinfriedli.aiode.entities.SpotifyRedirectIndex.queryExistingIndex;
 
 /**
  * Service that aids loading the corresponding YouTube video for a Spotify track since Spotify does not allow playback
@@ -103,7 +94,11 @@ public class SpotifyRedirectService {
                     } catch (ExecutionException e) {
                         if (e.getCause() instanceof FilebrokerApi.InvalidHttpResponseException filebrokerApiException && filebrokerApiException.getStatus() == 403) {
                             logger.warn("Filebroker post for redirected spotify track {} has become unavailable", spotifyTrackId);
-                            runUpdateTask(spotifyTrackId, (track, session) -> track.setFileBrokerPk(null));
+                            runUpdateTask(spotifyTrackId, (track, session) -> {
+                                if (Objects.equals(track.getFileBrokerPk(), fileBrokerPk)) {
+                                    track.setFileBrokerPk(null);
+                                }
+                            });
                         } else {
                             logger.error("Failed to load filebroker post for redirected spotify track " + spotifyTrackId, e);
                         }
@@ -112,6 +107,15 @@ public class SpotifyRedirectService {
 
                 FilebrokerApi.Post post = findFilebrokerPostForSpotifyTrack(spotifyTrack);
                 if (post == null) {
+                    if (persistedSpotifyRedirectIndex.isPresent() && !Strings.isNullOrEmpty(persistedSpotifyRedirectIndex.get().getYouTubeId())) {
+                        String videoId = persistedSpotifyRedirectIndex.get().getYouTubeId();
+                        FilebrokerPlayableWrapper mappedVideo = YouTubeRedirectService.findFilebrokerPost(session, filebrokerApi, videoId);
+                        if (mappedVideo != null) {
+                            spotifyTrackRedirect.complete(mappedVideo);
+                            persistYouTubeFilebrokerRedirect(spotifyTrack, videoId, mappedVideo.getPost().getPk());
+                            return;
+                        }
+                    }
                     AudioTrack soundCloudTrack = null;
                     if (persistedSpotifyRedirectIndex.isPresent() && !Strings.isNullOrEmpty(persistedSpotifyRedirectIndex.get().getSoundCloudUri())) {
                         try {
@@ -128,6 +132,19 @@ public class SpotifyRedirectService {
                         }
                     }
                     redirectTrackToYouTube(spotifyTrackRedirect.getYouTubeVideo());
+                    if (!spotifyTrackRedirect.getYouTubeVideo().isCanceled()) {
+                        try {
+                            String videoId = spotifyTrackRedirect.getYouTubeVideo().getVideoId();
+                            FilebrokerPlayableWrapper mappedVideo = YouTubeRedirectService.findFilebrokerPost(session, filebrokerApi, videoId);
+                            if (mappedVideo != null) {
+                                spotifyTrackRedirect.complete(mappedVideo);
+                                persistYouTubeFilebrokerRedirect(spotifyTrack, videoId, mappedVideo.getPost().getPk());
+                                return;
+                            }
+                        } catch (UnavailableResourceException ignored) {
+                            // No usable YouTube fallback.
+                        }
+                    }
                     if (soundCloudTrack == null) {
                         spotifyTrackRedirect.complete(null);
                     } else {
@@ -167,7 +184,12 @@ public class SpotifyRedirectService {
                 }
 
                 if (persistedSpotifyRedirectIndex.isPresent()) {
+                    Long previousPostPk = persistedSpotifyRedirectIndex.get().getFileBrokerPk();
                     runUpdateTask(spotifyTrackId, (index, session) -> {
+                        // The worker may have replaced the redirect while the lookup ran.
+                        if (index.getFileBrokerPk() != null && !Objects.equals(index.getFileBrokerPk(), previousPostPk)) {
+                            return;
+                        }
                         LocalDate now = LocalDate.now();
                         index.setLastUsed(now);
                         index.setLastUpdated(now);
@@ -231,8 +253,14 @@ public class SpotifyRedirectService {
         List<FilebrokerApi.Post> posts;
 
         try {
-            searchResult = filebrokerApi.searchPostsAsync(filebrokerQueryBuilder.toString(), null, null).get(10, TimeUnit.SECONDS);
+            String query = filebrokerQueryBuilder.toString();
+            String preferredQuery = query + " " + FilebrokerUploaderPolicy.preferredUploaderFilter(filebrokerApi);
+            searchResult = filebrokerApi.searchPostsAsync(preferredQuery, null, null).get(10, TimeUnit.SECONDS);
             posts = searchResult.getPosts();
+            if (posts == null || posts.isEmpty()) {
+                searchResult = filebrokerApi.searchPostsAsync(query, null, null).get(10, TimeUnit.SECONDS);
+                posts = searchResult.getPosts();
+            }
         } catch (ExecutionException e) {
             logger.error("Failed to execute filebroker query to redirect spotify track " + spotifyTrack.getId(), e);
             posts = null;
@@ -352,7 +380,13 @@ public class SpotifyRedirectService {
                 runUpdateTask(spotifyTrackId, (index, session) -> index.setLastUsed(LocalDate.now()));
                 return;
             } else {
-                runUpdateTask(spotifyTrackId, (index, session) -> session.remove(index));
+                String previousVideoId = spotifyRedirectIndex.getYouTubeId();
+                runUpdateTask(spotifyTrackId, (index, session) -> {
+                    if (Objects.equals(index.getYouTubeId(), previousVideoId)) {
+                        // Invalidate only the stale YouTube fallback, not a new filebroker mapping.
+                        index.setYouTubeId(null);
+                    }
+                });
             }
         }
 
@@ -388,13 +422,53 @@ public class SpotifyRedirectService {
         }
     }
 
+    private void persistYouTubeFilebrokerRedirect(SpotifyTrack track, String videoId, long postPk) {
+        String spotifyId = track.getId();
+        if (Strings.isNullOrEmpty(spotifyId)) {
+            return;
+        }
+        // Use the same serialized executor and maintenance lock as other redirect-index writes.
+        SINGE_THREAD_EXECUTOR_SERVICE.execute(() -> StaticSessionProvider.consumeSession(session -> {
+            Long modificationLocks = session
+                .createQuery("select count(*) from " + SpotifyRedirectIndexModificationLock.class.getName(), Long.class)
+                .uniqueResult();
+            if (modificationLocks != 0) {
+                return;
+            }
+            Optional<SpotifyRedirectIndex> existing = lockExistingIndex(session, spotifyId);
+            if (existing.isPresent()) {
+                SpotifyRedirectIndex index = existing.get();
+                if (index.getFileBrokerPk() != null && index.getFileBrokerPk() != postPk) {
+                    // A concurrent transfer or lookup has already established a direct mapping.
+                    return;
+                }
+                index.setFileBrokerPk(postPk);
+                index.setYouTubeId(videoId);
+                index.setLastUpdated(LocalDate.now());
+                index.setLastUsed(LocalDate.now());
+            } else {
+                session.persist(new SpotifyRedirectIndex(spotifyId, videoId, postPk, null, track.getKind(), session));
+            }
+        }));
+    }
+
+    private static Optional<SpotifyRedirectIndex> lockExistingIndex(Session session, String spotifyId) {
+        // Coordinate asynchronous playback updates with the transfer worker's SQL upsert.
+        return session.createSelectionQuery(
+                "from SpotifyRedirectIndex where spotifyId = :spotifyId", SpotifyRedirectIndex.class
+            )
+            .setParameter("spotifyId", spotifyId)
+            .setLockMode(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+            .uniqueResultOptional();
+    }
+
     private void runUpdateTask(String spotifyId, BiConsumer<SpotifyRedirectIndex, Session> sessionConsumer) {
         SINGE_THREAD_EXECUTOR_SERVICE.execute(() -> StaticSessionProvider.consumeSession(session -> {
             Long modificationLocks = session
                 .createQuery("select count(*) from " + SpotifyRedirectIndexModificationLock.class.getName(), Long.class)
                 .uniqueResult();
             if (modificationLocks == 0) {
-                Optional<SpotifyRedirectIndex> foundIndex = queryExistingIndex(session, spotifyId);
+                Optional<SpotifyRedirectIndex> foundIndex = lockExistingIndex(session, spotifyId);
                 foundIndex.ifPresent(spotifyRedirectIndex -> sessionConsumer.accept(spotifyRedirectIndex, session));
             }
         }));
