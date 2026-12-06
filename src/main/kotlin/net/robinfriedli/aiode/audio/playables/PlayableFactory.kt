@@ -86,7 +86,7 @@ class PlayableFactory(
 
     fun createPlayable(spotifyTrack: SpotifyTrack): Playable {
         return if (redirectSpotify) {
-            val spotifyTrackRedirect = SpotifyTrackRedirect(spotifyTrack, youTubeService)
+            val spotifyTrackRedirect = SpotifyTrackRedirect(spotifyTrack)
             executeOrAppendTrackLoadingTask(
                 SpotifyTrackRedirectionRunnable::class.java,
                 spotifyTrackRedirect

@@ -1,15 +1,6 @@
 package net.robinfriedli.aiode.entities;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.ForeignKey;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.Index;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.ManyToOne;
-import jakarta.persistence.Table;
+import jakarta.persistence.*;
 import net.dv8tion.jda.api.entities.User;
 import net.robinfriedli.aiode.audio.spotify.SpotifyTrack;
 import net.robinfriedli.aiode.audio.spotify.SpotifyTrackKind;
@@ -94,7 +85,7 @@ public class Video extends PlaylistItem {
         getPlaylist().getVideos().add(this);
     }
 
-    public YouTubeVideo asYouTubeVideo() {
+    public YouTubeVideoImpl asYouTubeVideo() {
         return new YouTubeVideoImpl(getTitle(), getId(), getDuration());
     }
 

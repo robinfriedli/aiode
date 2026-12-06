@@ -57,7 +57,6 @@ public class YouTubeVideoImpl extends AbstractYouTubeVideo {
         return redirectedSpotifyTrack;
     }
 
-    @Override
     public void setRedirectedSpotifyTrack(@Nullable SpotifyTrack track) {
         redirectedSpotifyTrack = track;
     }

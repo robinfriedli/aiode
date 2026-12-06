@@ -118,11 +118,10 @@ public interface YouTubeVideo extends Playable {
     }
 
     /**
-     * @return if this YouTube video is the result of a redirected Spotify track, return the corresponding track,
-     * else return null. For more about Spotify track redirection, see {@link YouTubeService#redirectSpotify(HollowYouTubeVideo)}
+     * @return the associated Spotify track, if present (including legacy persisted YouTube redirects).
      */
     @Nullable
-    SpotifyTrack getRedirectedSpotifyTrack();
-
-    void setRedirectedSpotifyTrack(@Nullable SpotifyTrack track);
+    default SpotifyTrack getRedirectedSpotifyTrack() {
+        return null;
+    }
 }

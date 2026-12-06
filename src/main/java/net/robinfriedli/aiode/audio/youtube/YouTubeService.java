@@ -1,37 +1,7 @@
 package net.robinfriedli.aiode.audio.youtube;
 
-import java.io.IOException;
-import java.math.BigInteger;
-import java.time.Duration;
-import java.time.temporal.ChronoUnit;
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.Collectors;
-import java.util.stream.IntStream;
-
-import javax.annotation.Nullable;
-
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.apache.commons.text.similarity.LevenshteinDistance;
-
 import com.google.api.services.youtube.YouTube;
-import com.google.api.services.youtube.model.Playlist;
-import com.google.api.services.youtube.model.PlaylistItem;
-import com.google.api.services.youtube.model.PlaylistItemListResponse;
-import com.google.api.services.youtube.model.SearchResult;
-import com.google.api.services.youtube.model.Video;
-import com.google.api.services.youtube.model.VideoContentDetails;
-import com.google.api.services.youtube.model.VideoListResponse;
-import com.google.api.services.youtube.model.VideoSnippet;
-import com.google.api.services.youtube.model.VideoStatistics;
+import com.google.api.services.youtube.model.*;
 import com.google.common.base.Strings;
 import com.google.common.collect.Lists;
 import com.sedmelluq.discord.lavaplayer.tools.FriendlyException;
@@ -56,12 +26,29 @@ import net.robinfriedli.aiode.exceptions.UnavailableResourceException;
 import net.robinfriedli.aiode.function.HibernateInvoker;
 import net.robinfriedli.aiode.persist.StaticSessionProvider;
 import net.robinfriedli.stringlist.StringList;
+import org.apache.commons.text.similarity.LevenshteinDistance;
 import org.hibernate.Session;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.DependsOn;
 import org.springframework.stereotype.Component;
 import se.michaelthelin.spotify.model_objects.specification.ArtistSimplified;
 import se.michaelthelin.spotify.model_objects.specification.ShowSimplified;
+
+import javax.annotation.Nullable;
+import java.io.IOException;
+import java.math.BigInteger;
+import java.time.Duration;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /**
  * Service to query data from YouTube via the YouTube Data API using the API key defined in settings-private.properties
@@ -240,15 +227,12 @@ public class YouTubeService extends AbstractShutdownable {
      * when searching with lavaplayer) quota. Else this uses lavaplayer to load the video metadata by scraping the HTML
      * page returned by YouTube.
      *
-     * @param youTubeVideo the hollow youtube that has already been added to the queue and awaits to receive values
+     * @param spotifyTrack the track to redirect
+     * @return the resolved video, or null when no match is found
      */
-    public void redirectSpotify(HollowYouTubeVideo youTubeVideo) throws IOException {
-        SpotifyTrack spotifyTrack = youTubeVideo.getRedirectedSpotifyTrack();
-
-        if (spotifyTrack == null) {
-            throw new IllegalArgumentException(youTubeVideo + " is not a placeholder for a redirected Spotify Track");
-        }
-
+    @Nullable
+    public YouTubeVideoImpl findYouTubeVideoForSpotifyTrack(SpotifyTrack spotifyTrack)
+        throws IOException, InterruptedException, TimeoutException {
         StringList artists = spotifyTrack.exhaustiveMatch(
             track -> StringList.create(track.getArtists(), ArtistSimplified::getName),
             episode -> {
@@ -275,38 +259,28 @@ public class YouTubeService extends AbstractShutdownable {
 
             List<SearchResult> items = doWithQuota(QUOTA_COST_SEARCH, () -> search.execute().getItems());
             if (items.isEmpty()) {
-                youTubeVideo.cancel();
-                return;
+                return null;
             }
 
             List<String> videoIds = items.stream().map(item -> item.getId().getVideoId()).collect(Collectors.toList());
             List<Video> videos = getAllVideos(videoIds);
             if (videos.isEmpty()) {
-                youTubeVideo.cancel();
-                return;
+                return null;
             }
 
             video = getBestMatch(videos.stream().map(VideoDelegate::new).toList(), spotifyTrack, artists);
         } else {
             AudioTrackLoader audioTrackLoader = new AudioTrackLoader(Aiode.get().getAudioManager().getPlayerManager());
-            AudioItem audioItem;
-            try {
-                audioItem = audioTrackLoader.loadByIdentifier("ytsearch:" + searchTerm);
-            } catch (FriendlyException e) {
-                youTubeVideo.cancel();
-                return;
-            }
+            AudioItem audioItem = audioTrackLoader.loadByIdentifierStrict("ytsearch:" + searchTerm);
 
             if (!(audioItem instanceof AudioPlaylist resultList)) {
-                youTubeVideo.cancel();
-                return;
+                return null;
             }
 
             List<AudioTrack> tracks = resultList.getTracks();
 
             if (tracks.isEmpty()) {
-                youTubeVideo.cancel();
-                return;
+                return null;
             }
 
             List<AudioTrack> audioTracks = tracks.subList(0, Math.min(tracks.size(), REDIRECT_SEARCH_AMOUNT));
@@ -315,9 +289,9 @@ public class YouTubeService extends AbstractShutdownable {
 
         String artistString = artists.toSeparatedString(", ");
         String title = spotifyTrack.getName() + " by " + artistString;
-        youTubeVideo.setTitle(title);
-        youTubeVideo.setId(video.getId());
-        youTubeVideo.setDuration(video.getDuration());
+        YouTubeVideoImpl result = new YouTubeVideoImpl(title, video.getId(), video.getDuration());
+        result.setRedirectedSpotifyTrack(spotifyTrack);
+        return result;
     }
 
     /**
@@ -418,7 +392,7 @@ public class YouTubeService extends AbstractShutdownable {
         // return hollow youtube videos so that the playlist items can be loaded asynchronously
         List<HollowYouTubeVideo> videos = Lists.newArrayListWithCapacity(itemCount);
         for (int i = 0; i < itemCount; i++) {
-            videos.add(new HollowYouTubeVideo(this));
+            videos.add(new HollowYouTubeVideo());
         }
 
         return new YouTubePlaylist(title, playlistId, channelTitle, videos);
@@ -451,7 +425,7 @@ public class YouTubeService extends AbstractShutdownable {
             int itemCount = longCount != null ? longCount.intValue() : 0;
             List<HollowYouTubeVideo> videos = Lists.newArrayListWithCapacity(itemCount);
             for (int i = 0; i < itemCount; i++) {
-                videos.add(new HollowYouTubeVideo(this));
+                videos.add(new HollowYouTubeVideo());
             }
 
             playlists.add(new YouTubePlaylist(title, playlistId, channelTitle, videos));
@@ -630,6 +604,23 @@ public class YouTubeService extends AbstractShutdownable {
      */
     @Nullable
     public YouTubeVideo getVideoForId(String id) throws IOException {
+        try {
+            return getVideoForId(id, false);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (TimeoutException e) {
+            return null;
+        }
+    }
+
+    @Nullable
+    public YouTubeVideo getVideoForIdStrict(String id) throws IOException, InterruptedException, TimeoutException {
+        return getVideoForId(id, true);
+    }
+
+    @Nullable
+    private YouTubeVideo getVideoForId(String id, boolean strict) throws IOException, InterruptedException, TimeoutException {
         if (currentQuota.get() < quotaThreshold) {
             YouTube.Videos.List videoRequest = youTube.videos().list(List.of("snippet"));
             videoRequest.setId(List.of(id));
@@ -648,8 +639,12 @@ public class YouTubeService extends AbstractShutdownable {
             AudioTrackLoader audioTrackLoader = new AudioTrackLoader(Aiode.get().getAudioManager().getPlayerManager());
             AudioItem result;
             try {
-                result = audioTrackLoader.loadByIdentifier(String.format("https://www.youtube.com/watch?v=%s", id));
+                String identifier = String.format("https://www.youtube.com/watch?v=%s", id);
+                result = strict ? audioTrackLoader.loadByIdentifierStrict(identifier) : audioTrackLoader.loadByIdentifier(identifier);
             } catch (FriendlyException e) {
+                if (strict) {
+                    throw e;
+                }
                 return null;
             }
 
@@ -688,7 +683,7 @@ public class YouTubeService extends AbstractShutdownable {
             Playlist playlist = items.get(0);
             List<HollowYouTubeVideo> videoPlaceholders = Lists.newArrayList();
             for (int i = 0; i < playlist.getContentDetails().getItemCount(); i++) {
-                videoPlaceholders.add(new HollowYouTubeVideo(this));
+                videoPlaceholders.add(new HollowYouTubeVideo());
             }
 
             return new YouTubePlaylist(playlist.getSnippet().getTitle(), id, playlist.getSnippet().getChannelTitle(), videoPlaceholders);
@@ -706,7 +701,7 @@ public class YouTubeService extends AbstractShutdownable {
                 List<AudioTrack> tracks = audioPlaylist.getTracks();
 
                 for (AudioTrack track : tracks) {
-                    HollowYouTubeVideo video = new HollowYouTubeVideo(this);
+                    HollowYouTubeVideo video = new HollowYouTubeVideo();
 
                     video.setTitle(track.getInfo().title);
                     video.setId(track.getIdentifier());

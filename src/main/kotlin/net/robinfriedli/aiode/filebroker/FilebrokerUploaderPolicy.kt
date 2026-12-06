@@ -24,10 +24,15 @@ object FilebrokerUploaderPolicy {
 
     @JvmStatic
     @Throws(InterruptedException::class, ExecutionException::class, TimeoutException::class)
-    fun findPreferredPost(api: FilebrokerApi, postPk: Long): FilebrokerApi.PostDetailed? {
+    fun findPreferredPost(api: FilebrokerApi, postPk: Long): FilebrokerApi.PostDetailed? =
+        findAccessiblePost(api, postPk)?.takeIf { isPreferredUploader(api, it.create_user.pk) }
+
+    /** Only a missing or explicitly inaccessible post is a definitive miss. */
+    @JvmStatic
+    @Throws(InterruptedException::class, ExecutionException::class, TimeoutException::class)
+    fun findAccessiblePost(api: FilebrokerApi, postPk: Long): FilebrokerApi.PostDetailed? {
         return try {
-            val post = api.getPostAsync(postPk).get(10, TimeUnit.SECONDS)
-            post.takeIf { isPreferredUploader(api, it.create_user.pk) }
+            api.getPostAsync(postPk).get(10, TimeUnit.SECONDS)
         } catch (e: ExecutionException) {
             val response = e.cause as? FilebrokerApi.InvalidHttpResponseException
             val inaccessible = response?.status == 403 && runCatching {

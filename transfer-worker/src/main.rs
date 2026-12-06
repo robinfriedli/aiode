@@ -155,10 +155,12 @@ async fn execute(
     // playback redirect must not silently replace an already resolved item.
     let mut mapped_post = None;
     let mut prior_result = None;
+    let mut reused_prior_result = false;
     if let Some(pk) = task.filebroker_pk {
         mapped_post = filebroker.preferred_mapped_post(pk).await?;
         if mapped_post.is_some() {
             prior_result = task.result_already_exists;
+            reused_prior_result = true;
         }
     }
     if mapped_post.is_none()
@@ -166,7 +168,12 @@ async fn execute(
     {
         mapped_post = filebroker.preferred_mapped_post(pk).await?;
     }
-    let needs_mapping = mapped_post.is_none();
+    // Reassert a currently indexed preferred Spotify post when recording a new
+    // transfer result. A stale playback invalidation must not clear a mapping
+    // that this transfer has just validated. Do not overwrite newer mappings
+    // with historical task results on a retry.
+    let write_mapping =
+        mapped_post.is_none() || (matches!(&source, Source::Spotify(_)) && !reused_prior_result);
     let (post, already_exists, title) = if let Some(post) = mapped_post {
         (post, prior_result.unwrap_or(true), None)
     } else {
@@ -227,7 +234,7 @@ async fn execute(
         .as_deref()
         .or(post.title.as_deref())
         .map(|title| title.chars().take(300).collect::<String>());
-    if needs_mapping {
+    if write_mapping {
         let transaction = client.transaction().await?;
         db::save_mapping(&transaction, &source, post.pk).await?;
         db::save_transfer_result(

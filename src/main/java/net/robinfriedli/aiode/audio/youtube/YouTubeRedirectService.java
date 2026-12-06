@@ -1,7 +1,7 @@
 package net.robinfriedli.aiode.audio.youtube;
 
-import net.robinfriedli.aiode.entities.YouTubeRedirectIndex;
 import net.robinfriedli.aiode.filebroker.FilebrokerPlayableWrapper;
+import net.robinfriedli.aiode.filebroker.FilebrokerUploaderPolicy;
 import net.robinfriedli.filebroker.FilebrokerApi;
 import org.hibernate.Session;
 import org.slf4j.Logger;
@@ -26,8 +26,7 @@ public final class YouTubeRedirectService {
     @Nullable
     public static FilebrokerPlayableWrapper findFilebrokerPost(Session session, FilebrokerApi api, String videoId) {
         try {
-            Long postPk = YouTubeRedirectIndex.queryExistingIndex(session, videoId)
-                .map(YouTubeRedirectIndex::getFileBrokerPk).orElse(null);
+            Long postPk = findMappedPostPk(session, videoId);
             if (postPk == null) {
                 return null;
             }
@@ -44,5 +43,22 @@ public final class YouTubeRedirectService {
             }
             return null;
         }
+    }
+
+    /**
+     * Strict path for Spotify refresh: distinguish a missing mapping from a request failure.
+     */
+    @Nullable
+    public static FilebrokerApi.PostDetailed findAccessibleFilebrokerPost(Session session, FilebrokerApi api, String videoId)
+        throws InterruptedException, ExecutionException, TimeoutException {
+        Long postPk = findMappedPostPk(session, videoId);
+        return postPk == null ? null : FilebrokerUploaderPolicy.findAccessiblePost(api, postPk);
+    }
+
+    @Nullable
+    private static Long findMappedPostPk(Session session, String videoId) {
+        // Scalar projection avoids returning an entity cached before a transfer-worker upsert.
+        return session.createSelectionQuery("select fileBrokerPk from YouTubeRedirectIndex where youTubeId = :id", Long.class)
+            .setParameter("id", videoId).uniqueResult();
     }
 }

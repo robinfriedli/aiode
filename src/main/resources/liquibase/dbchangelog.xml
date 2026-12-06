@@ -436,9 +436,12 @@ See application.properties -> spring.liquibase.contexts
   </changeSet>
   <changeSet id="delete_existing_spotify_redirect_index_modification_locks-sd23f/1.6.LTS" author="robinfriedli" context="initialvalue" runAlways="true">
     <preConditions onFail="MARK_RAN">
-      <not>
-        <sqlCheck expectedResult="0">select count(*) from spotify_redirect_index_modification_lock</sqlCheck>
-      </not>
+      <and>
+        <tableExists tableName="spotify_redirect_index_modification_lock"/>
+        <not>
+          <sqlCheck expectedResult="0">select count(*) from spotify_redirect_index_modification_lock</sqlCheck>
+        </not>
+      </and>
     </preConditions>
     <delete tableName="spotify_redirect_index_modification_lock"/>
   </changeSet>
@@ -1359,5 +1362,11 @@ See application.properties -> spring.liquibase.contexts
       <column name="fk_transfer_group"/>
       <column name="pk"/>
     </createIndex>
+  </changeSet>
+  <changeSet author="robin" id="drop-spotify-redirect-index-modification-lock-2.4.0" context="definition">
+    <preConditions onFail="MARK_RAN">
+      <tableExists tableName="spotify_redirect_index_modification_lock"/>
+    </preConditions>
+    <dropTable tableName="spotify_redirect_index_modification_lock"/>
   </changeSet>
 </databaseChangeLog>

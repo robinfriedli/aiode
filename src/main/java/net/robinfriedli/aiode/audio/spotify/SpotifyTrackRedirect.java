@@ -1,20 +1,11 @@
 package net.robinfriedli.aiode.audio.spotify;
 
-import java.util.Objects;
-import java.util.concurrent.CancellationException;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-
 import com.google.common.base.Strings;
 import net.dv8tion.jda.api.entities.User;
 import net.robinfriedli.aiode.Aiode;
 import net.robinfriedli.aiode.audio.AbstractSoftCachedPlayable;
 import net.robinfriedli.aiode.audio.Playable;
 import net.robinfriedli.aiode.audio.UrlPlayable;
-import net.robinfriedli.aiode.audio.youtube.HollowYouTubeVideo;
-import net.robinfriedli.aiode.audio.youtube.YouTubeService;
 import net.robinfriedli.aiode.audio.youtube.YouTubeVideo;
 import net.robinfriedli.aiode.concurrent.EagerFetchQueue;
 import net.robinfriedli.aiode.entities.Episode;
@@ -29,170 +20,146 @@ import net.robinfriedli.aiode.persist.StaticSessionProvider;
 import org.hibernate.Session;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+
 public class SpotifyTrackRedirect extends AbstractSoftCachedPlayable {
 
     private final SpotifyTrack spotifyTrack;
 
-    private final CompletableFuture<FilebrokerPlayableWrapper> filebrokerPost;
-    private final CompletableFuture<UrlPlayable> soundCloudTrack;
-    private final HollowYouTubeVideo youTubeVideo;
+    private final CompletableFuture<ResolvedPlayables> resolution = new CompletableFuture<>();
+    private final AtomicBoolean loading = new AtomicBoolean();
 
-    private volatile boolean loading = false;
-    private volatile boolean canceled = false;
-
-    public SpotifyTrackRedirect(SpotifyTrack spotifyTrack, YouTubeService youTubeService) {
+    public SpotifyTrackRedirect(SpotifyTrack spotifyTrack) {
         this.spotifyTrack = spotifyTrack;
-        filebrokerPost = new CompletableFuture<>();
-        soundCloudTrack = new CompletableFuture<>();
-        youTubeVideo = new HollowYouTubeVideo(youTubeService, spotifyTrack);
     }
 
     public SpotifyTrack getSpotifyTrack() {
         return spotifyTrack;
     }
 
-    public CompletableFuture<FilebrokerPlayableWrapper> getFilebrokerPost() {
-        return filebrokerPost;
-    }
-
-    public HollowYouTubeVideo getYouTubeVideo() {
-        return youTubeVideo;
-    }
-
     public boolean isDone() {
-        return (filebrokerPost.isDone() && !filebrokerPost.isCancelled() && !filebrokerPost.isCompletedExceptionally()) || youTubeVideo.isDone();
+        return resolution.isDone();
     }
 
     public boolean isCanceled() {
-        return canceled;
+        return resolution.isCancelled();
     }
 
     public boolean isYouTube() {
-        try {
-            return applyToEither(playable -> playable instanceof YouTubeVideo);
-        } catch (UnavailableResourceException e) {
-            throw new CommandRuntimeException(e);
-        }
+        return getResolution().primary() instanceof YouTubeVideo;
     }
 
     public void cancel() {
-        canceled = true;
-        youTubeVideo.cancel();
+        resolution.cancel(false);
     }
 
     public boolean isRedirectedToFilebroker() {
-        return filebrokerPost.isDone() && !filebrokerPost.isCancelled() && !filebrokerPost.isCompletedExceptionally();
+        ResolvedPlayables playables = getResolutionNow();
+        return playables != null && playables.filebrokerPost() != null;
     }
 
-    /**
-     * Complete the redirect and notify threads awaiting its completion, current thread must hold this object's monitor.
-     * Sets the redirected filebroker post or soundcloud track to the provided one or cancels it if null, the redirected YouTube video is expected
-     * to be loaded by completing the {@link HollowYouTubeVideo} if there is no filebroker post or soundcloud track present.
-     *
-     * @param playable the filebroker post or soundcloud track the spotify track redirects to, will be cancelled if null
-     */
-    public void complete(@Nullable Playable playable) {
-        switch (playable) {
-            case FilebrokerPlayableWrapper filebrokerPost -> {
-                this.filebrokerPost.complete(filebrokerPost);
-                this.soundCloudTrack.cancel(true);
-            }
-            case UrlPlayable urlPlayable -> {
-                this.filebrokerPost.cancel(true);
-                this.soundCloudTrack.complete(urlPlayable);
-            }
-            case null -> {
-                this.filebrokerPost.cancel(true);
-                this.soundCloudTrack.cancel(true);
-            }
-            default -> throw new IllegalArgumentException("Unsupported playable: " + playable);
-        }
-
-        loading = false;
-        notifyAll();
+    // Completion and cancellation compete atomically. Only the winner may publish a result.
+    boolean complete(ResolvedPlayables playables) {
+        return resolution.complete(playables);
     }
 
-    public void markLoading() {
-        loading = true;
+    void markLoading() {
+        loading.set(true);
     }
 
-    private <T> T getCompletedFuture(CompletableFuture<T> future) {
+    private ResolvedPlayables getResolution() {
         try {
             try {
-                return future.get(100, TimeUnit.MILLISECONDS);
+                return getResolution(100, TimeUnit.MILLISECONDS);
             } catch (TimeoutException e) {
                 fetch();
-
-                return future.get(3, TimeUnit.MINUTES);
+                return getResolution(3, TimeUnit.MINUTES);
             }
-        } catch (InterruptedException | ExecutionException e) {
-            throw new RuntimeException(e);
         } catch (TimeoutException e) {
             throw new RuntimeException("Loading timed out", e);
+        }
+    }
+
+    private ResolvedPlayables getResolution(long timeout, TimeUnit unit) throws TimeoutException {
+        try {
+            return resolution.get(timeout, unit);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RuntimeException(e);
+        } catch (ExecutionException e) {
+            throw new RuntimeException(e);
         } catch (CancellationException e) {
-            return null;
+            return ResolvedPlayables.EMPTY;
         }
     }
 
+    @Nullable
+    private ResolvedPlayables getResolutionNow() {
+        try {
+            return resolution.getNow(null);
+        } catch (CancellationException e) {
+            return ResolvedPlayables.EMPTY;
+        }
+    }
+
+    @Nullable
     public FilebrokerPlayableWrapper getCompletedFilebrokerPost() {
-        return getCompletedFuture(filebrokerPost);
+        return getResolution().filebrokerPost();
     }
 
+    @Nullable
     public UrlPlayable getCompletedSoundCloudTrack() {
-        return getCompletedFuture(soundCloudTrack);
+        return getResolution().soundCloudTrack();
     }
 
-    @FunctionalInterface
-    interface ResourceLoadingFunction<T, R> {
-        R apply(T value) throws UnavailableResourceException;
-    }
+    record ResolvedPlayables(
+        @Nullable FilebrokerPlayableWrapper filebrokerPost,
+        @Nullable YouTubeVideo youTubeVideo,
+        @Nullable UrlPlayable soundCloudTrack
+    ) {
+        static final ResolvedPlayables EMPTY = new ResolvedPlayables(null, null, null);
 
-    private <T> T applyToEither(ResourceLoadingFunction<Playable, T> function) throws UnavailableResourceException {
-        FilebrokerPlayableWrapper filebrokerPost = getCompletedFilebrokerPost();
-        if (filebrokerPost != null) {
-            return function.apply(filebrokerPost);
-        }
-        if (youTubeVideo.isDone()) {
-            return function.apply(youTubeVideo);
-        }
-        UrlPlayable soundCloudTrack = getCompletedSoundCloudTrack();
-        return function.apply(Objects.requireNonNullElse(soundCloudTrack, youTubeVideo));
-    }
-
-    private <T> T applyToEitherWithTimeout(long timeOut, TimeUnit unit, ResourceLoadingFunction<Playable, T> function) throws TimeoutException, UnavailableResourceException {
-        if (isDone()) {
-            return applyToEither(function);
-        }
-
-        synchronized (this) {
-            if (isDone()) {
-                return applyToEither(function);
+        @Nullable
+        Playable primary() {
+            if (filebrokerPost != null) {
+                return filebrokerPost;
             }
+            return youTubeVideo != null ? youTubeVideo : soundCloudTrack;
+        }
 
-            try {
-                wait(unit.toMillis(timeOut));
-                if (isDone()) {
-                    return applyToEither(function);
-                } else {
-                    throw new TimeoutException();
-                }
-            } catch (InterruptedException e) {
-                throw new RuntimeException(e);
+        Playable requirePrimary() throws UnavailableResourceException {
+            Playable playable = primary();
+            if (playable == null) {
+                throw new UnavailableResourceException();
             }
+            return playable;
+        }
+
+        boolean isEmpty() {
+            return filebrokerPost == null
+                && youTubeVideo == null
+                && soundCloudTrack == null;
         }
     }
 
-    private <T> T applyToEitherNow(T altValue, ResourceLoadingFunction<Playable, T> function) throws UnavailableResourceException {
-        if (isDone()) {
-            return applyToEither(function);
-        } else {
-            return altValue;
-        }
+    private Playable getPrimary() throws UnavailableResourceException {
+        return getResolution().requirePrimary();
+    }
+
+    private Playable getPrimary(long timeout, TimeUnit unit) throws TimeoutException, UnavailableResourceException {
+        return getResolution(timeout, unit).requirePrimary();
+    }
+
+    @Nullable
+    private Playable getPrimaryNow() throws UnavailableResourceException {
+        ResolvedPlayables playables = getResolutionNow();
+        return playables == null ? null : playables.requirePrimary();
     }
 
     @Override
     public String getPlaybackUrl() throws UnavailableResourceException {
-        return applyToEither(Playable::getPlaybackUrl);
+        return getPrimary().getPlaybackUrl();
     }
 
     @Override
@@ -206,7 +173,7 @@ public class SpotifyTrackRedirect extends AbstractSoftCachedPlayable {
         if (!Strings.isNullOrEmpty(name)) {
             return name;
         } else {
-            return applyToEither(Playable::getTitle);
+            return getPrimary().getTitle();
         }
     }
 
@@ -215,7 +182,7 @@ public class SpotifyTrackRedirect extends AbstractSoftCachedPlayable {
         if (!Strings.isNullOrEmpty(spotifyTrack.getName())) {
             return spotifyTrack.getName();
         }
-        return applyToEitherWithTimeout(timeOut, unit, Playable::getTitle);
+        return getPrimary(timeOut, unit).getTitle();
     }
 
     @Override
@@ -223,7 +190,8 @@ public class SpotifyTrackRedirect extends AbstractSoftCachedPlayable {
         if (!Strings.isNullOrEmpty(spotifyTrack.getName())) {
             return spotifyTrack.getName();
         }
-        return applyToEitherNow(alternativeValue, Playable::getTitle);
+        Playable primary = getPrimaryNow();
+        return primary != null ? primary.getTitle() : alternativeValue;
     }
 
     @Override
@@ -232,7 +200,7 @@ public class SpotifyTrackRedirect extends AbstractSoftCachedPlayable {
         if (!Strings.isNullOrEmpty(display)) {
             return display;
         }
-        return applyToEither(Playable::getDisplay);
+        return getPrimary().getDisplay();
     }
 
     @Override
@@ -241,7 +209,7 @@ public class SpotifyTrackRedirect extends AbstractSoftCachedPlayable {
         if (!Strings.isNullOrEmpty(display)) {
             return display;
         }
-        return applyToEitherWithTimeout(timeOut, unit, Playable::getDisplay);
+        return getPrimary(timeOut, unit).getDisplay();
     }
 
     @Override
@@ -250,22 +218,24 @@ public class SpotifyTrackRedirect extends AbstractSoftCachedPlayable {
         if (!Strings.isNullOrEmpty(display)) {
             return display;
         }
-        return applyToEitherNow(alternativeValue, Playable::getDisplay);
+        Playable primary = getPrimaryNow();
+        return primary != null ? primary.getDisplay() : alternativeValue;
     }
 
     @Override
     public long getDurationMs() throws UnavailableResourceException {
-        return applyToEither(Playable::getDurationMs);
+        return getPrimary().getDurationMs();
     }
 
     @Override
     public long getDurationMs(long timeOut, TimeUnit unit) throws UnavailableResourceException, TimeoutException {
-        return applyToEitherWithTimeout(timeOut, unit, Playable::getDurationMs);
+        return getPrimary(timeOut, unit).getDurationMs();
     }
 
     @Override
     public long getDurationNow(long alternativeValue) throws UnavailableResourceException {
-        return applyToEitherNow(alternativeValue, Playable::getDurationMs);
+        Playable primary = getPrimaryNow();
+        return primary != null ? primary.getDurationMs() : alternativeValue;
     }
 
     @Override
@@ -275,7 +245,7 @@ public class SpotifyTrackRedirect extends AbstractSoftCachedPlayable {
             return albumCoverUrl;
         }
         try {
-            return applyToEither(Playable::getAlbumCoverUrl);
+            return getPrimary().getAlbumCoverUrl();
         } catch (UnavailableResourceException e) {
             throw new CommandRuntimeException(e);
         }
@@ -296,17 +266,15 @@ public class SpotifyTrackRedirect extends AbstractSoftCachedPlayable {
 
     @Override
     public Playable fetch() {
-        if (!isDone() && !loading) {
-            synchronized (this) {
-                if (isDone() || loading) {
-                    return this;
-                }
-
-                markLoading();
+        if (!isDone() && loading.compareAndSet(false, true)) {
+            try {
                 EagerFetchQueue.submitFetch(() -> StaticSessionProvider.consumeSession((CheckedConsumer<Session>) session -> {
                     SpotifyRedirectService spotifyRedirectService = new SpotifyRedirectService(Aiode.get().getFilebrokerApi(), session, Aiode.get().getAudioManager().getYouTubeService());
                     spotifyRedirectService.redirectTrack(this);
                 }));
+            } catch (RejectedExecutionException e) {
+                cancel();
+                throw e;
             }
         }
         return this;
