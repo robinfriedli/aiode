@@ -89,7 +89,7 @@ impl<'a> OnTheSpot<'a> {
                                 || e.status().is_some_and(|status| status.is_server_error())
                         }) =>
                 {
-                    log::warn!("OnTheSpot queue request failed (attempt {attempt}/3): {e:#}");
+                    log::error!("OnTheSpot queue request failed (attempt {attempt}/3): {e:#}");
                     time::sleep(std::time::Duration::from_secs(attempt as u64)).await;
                 }
                 Err(e) => return Err(e),

@@ -16,7 +16,7 @@ import net.robinfriedli.aiode.exceptions.ForbiddenCommandException;
 import net.robinfriedli.aiode.exceptions.InvalidCommandException;
 import net.robinfriedli.aiode.exceptions.NoResultsFoundException;
 import net.robinfriedli.aiode.exceptions.UnavailableResourceException;
-import net.robinfriedli.aiode.filebroker.FilebrokerUploaderPolicy;
+import net.robinfriedli.aiode.filebroker.FilebrokerPostLookup;
 import net.robinfriedli.aiode.util.SearchEngine;
 import net.robinfriedli.filebroker.FilebrokerApi;
 import org.hibernate.Session;
@@ -405,9 +405,9 @@ public class TransferCommand extends AbstractSourceDecidingCommand {
             return null;
         }
         try {
-            return FilebrokerUploaderPolicy.findPreferredPost(Aiode.get().getFilebrokerApi(), postPk);
+            return FilebrokerPostLookup.findPreferredPost(Aiode.get().getFilebrokerApi(), postPk);
         } catch (ExecutionException | TimeoutException | RuntimeException e) {
-            LOGGER.warn("Failed to validate existing filebroker post {}; deferring to worker", postPk, e);
+            LOGGER.error("Failed to validate existing filebroker post {}; deferring to worker", postPk, e);
             return null;
         }
     }
@@ -422,7 +422,7 @@ public class TransferCommand extends AbstractSourceDecidingCommand {
             throw e;
         } catch (Exception e) {
             // A directly supplied ID can still be transferred if a catalogue lookup fails.
-            LOGGER.warn("Failed to resolve title for {}; deferring to worker", source.key(), e);
+            LOGGER.error("Failed to resolve title for {}; deferring to worker", source.key(), e);
             return null;
         }
     }

@@ -90,8 +90,8 @@ pub async fn connect(
     if config.pg_enable_ssl {
         let mut roots = rustls::RootCertStore::empty();
         let native = rustls_native_certs::load_native_certs();
-        if !native.errors.is_empty() {
-            log::warn!("Failed to load {} native certificates", native.errors.len());
+        for error in &native.errors {
+            log::error!("Failed to load native certificate: {error}");
         }
         roots.add_parsable_certificates(native.certs);
         if let Some(path) = &config.pg_ssl_cert_path {
@@ -490,10 +490,17 @@ pub async fn fail(
         "Transfer {} is no longer in progress",
         task.pk
     );
-    log::warn!(
-        "Transfer {} failed (attempt {failures}/{max_attempts})",
-        task.pk
-    );
+    if failures >= max_attempts {
+        log::warn!(
+            "Transfer #{} permanently failed after {failures} attempts",
+            task.pk
+        );
+    } else {
+        log::warn!(
+            "Transfer #{} scheduled for retry in {delay} seconds (attempt {failures}/{max_attempts} failed)",
+            task.pk
+        );
+    }
     Ok(())
 }
 

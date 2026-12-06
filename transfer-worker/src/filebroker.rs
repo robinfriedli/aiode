@@ -343,7 +343,7 @@ impl<'a> Filebroker<'a> {
 
             match self.get_or_create_tags(category, names, parent_pk).await {
                 Ok(tags) => pks.extend(tags),
-                Err(e) => log::warn!("Failed to enrich {category} tags: {e:#}"),
+                Err(e) => log::error!("Failed to enrich {category} tags: {e:#}"),
             }
         }
 
@@ -379,7 +379,7 @@ impl<'a> Filebroker<'a> {
             // A tag-category failure should not make the media transfer fail.
             // Existing tags are never recategorized, even on a subsequent retry.
             if let Err(e) = self.json::<Value>(request).await {
-                log::warn!(
+                log::error!(
                     "Failed to categorize new tag #{} as {category}: {e:#}",
                     tag.pk
                 );

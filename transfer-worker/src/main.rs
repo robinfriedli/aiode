@@ -312,7 +312,7 @@ async fn cleanup_spotify_download(onthespot: &OnTheSpot<'_>, task_dir: &Path, tr
         Ok(bytes) => bytes,
         Err(e) if e.kind() == ErrorKind::NotFound => return,
         Err(e) => {
-            log::warn!("Failed to read OnTheSpot cleanup receipt: {e}");
+            log::error!("Failed to read OnTheSpot cleanup receipt: {e}");
             return;
         }
     };
@@ -327,7 +327,7 @@ async fn cleanup_spotify_download(onthespot: &OnTheSpot<'_>, task_dir: &Path, tr
     .await;
     match result {
         Ok(()) => cleanup_task_dir(task_dir).await,
-        Err(e) => log::warn!(
+        Err(e) => log::error!(
             "Media transferred but OnTheSpot cleanup failed; receipt retained at {}: {e:#}",
             receipt.display()
         ),
@@ -342,7 +342,7 @@ async fn cleanup_task_dir(path: &Path) {
     if let Err(e) = fs::remove_dir_all(path).await
         && e.kind() != std::io::ErrorKind::NotFound
     {
-        log::warn!("Failed to clean transfer work directory: {e}");
+        log::error!("Failed to clean transfer work directory: {e}");
     }
 }
 

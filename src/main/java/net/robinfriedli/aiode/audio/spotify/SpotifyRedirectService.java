@@ -15,7 +15,7 @@ import net.robinfriedli.aiode.audio.youtube.YouTubeVideoImpl;
 import net.robinfriedli.aiode.boot.ShutdownableExecutorService;
 import net.robinfriedli.aiode.concurrent.LoggingThreadFactory;
 import net.robinfriedli.aiode.filebroker.FilebrokerPlayableWrapper;
-import net.robinfriedli.aiode.filebroker.FilebrokerUploaderPolicy;
+import net.robinfriedli.aiode.filebroker.FilebrokerPostLookup;
 import net.robinfriedli.aiode.persist.StaticSessionProvider;
 import net.robinfriedli.filebroker.FilebrokerApi;
 import org.apache.commons.text.similarity.LevenshteinDistance;
@@ -100,13 +100,13 @@ public class SpotifyRedirectService {
             ? Lookup.empty()
             : attempt(
                 "load mapped filebroker post " + old.filebrokerPk(),
-                () -> FilebrokerUploaderPolicy.findAccessiblePost(filebrokerApi, old.filebrokerPk())
+                () -> FilebrokerPostLookup.findAccessiblePost(filebrokerApi, old.filebrokerPk())
             );
         // @formatter:on
         if (
             cachedPost.value() != null && (
                 !requiresRefresh
-                    || FilebrokerUploaderPolicy.isPreferredUploader(filebrokerApi, cachedPost.value().getCreate_user().getPk())
+                    || FilebrokerPostLookup.isPreferredUploader(filebrokerApi, cachedPost.value().getCreate_user().getPk())
             )
         ) {
             return Resolution.filebroker(new FilebrokerApi.Post(cachedPost.value()), old, false);
@@ -279,7 +279,7 @@ public class SpotifyRedirectService {
             if (Thread.currentThread().isInterrupted()) {
                 throw new InterruptedException();
             }
-            logger.warn("Failed to " + description, e);
+            logger.error("Failed to " + description, e);
             return Lookup.failure();
         }
     }
@@ -396,7 +396,7 @@ public class SpotifyRedirectService {
             searchResult.getPages(),
             posts.size()
         )) {
-            String preferredQuery = query + " " + FilebrokerUploaderPolicy.preferredUploaderFilter(filebrokerApi);
+            String preferredQuery = query + " " + FilebrokerPostLookup.preferredUploaderFilter(filebrokerApi);
             Lookup<FilebrokerApi.SearchResult> preferred = attempt(
                 "search preferred filebroker uploads for " + spotifyTrack.getId(),
                 () -> filebrokerApi
@@ -423,7 +423,7 @@ public class SpotifyRedirectService {
         LevenshteinDistance distance = LevenshteinDistance.getDefaultInstance();
         FilebrokerApi.Post best = SpotifyRedirectPolicy.bestCandidate(
             posts,
-            post -> FilebrokerUploaderPolicy.isPreferredUploader(filebrokerApi, post.getCreate_user().getPk()),
+            post -> FilebrokerPostLookup.isPreferredUploader(filebrokerApi, post.getCreate_user().getPk()),
             post -> {
                 int titleDistance = distance.apply(trackName, Objects.requireNonNullElse(post.getTitle(), ""));
                 String artist = Objects.requireNonNullElse(post.getS3_object_metadata().getArtist(), "");

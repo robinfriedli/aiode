@@ -210,6 +210,7 @@ public abstract class AbstractSourceDecidingCommand extends AbstractCommand {
             logger.error("Failed to execute filebroker search", e);
             throw new NoResultsFoundException("Failed to execute filebroker search", e);
         } catch (TimeoutException e) {
+            logger.warn("Filebroker search timed out", e);
             throw new NoResultsFoundException("Filebroker search timed out", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -221,6 +222,9 @@ public abstract class AbstractSourceDecidingCommand extends AbstractCommand {
         try {
             JSONObject errorObject = new JSONObject(filebrokerApiException.getBody());
             if (errorObject.getInt("error_code") == 400_010 && errorObject.has("compilation_errors")) {
+                if (!argumentSet("query")) {
+                    logger.error("Failed to compile generated filebroker query", filebrokerApiException);
+                }
                 StringBuilder errorMsgBuilder = new StringBuilder("Invalid filebroker query, check [the documentation](https://github.com/filebroker/filebroker-server/wiki/filebroker-query-cheat-sheet).");
                 JSONArray compilationErrors = errorObject.getJSONArray("compilation_errors");
                 if (!compilationErrors.isEmpty()) {
@@ -244,8 +248,6 @@ public abstract class AbstractSourceDecidingCommand extends AbstractCommand {
                     errorMsgBuilder.append(System.lineSeparator()).append("```").append(System.lineSeparator());
                 }
                 throw new InvalidCommandException(errorMsgBuilder.toString());
-            } else {
-                throw new InvalidCommandException(errorObject.getString("message"));
             }
         } catch (JSONException | ClassCastException jsonException) {
             logger.error("Failed to deserialize error response body", jsonException);

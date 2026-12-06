@@ -10,7 +10,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
 /** Keep the FQL uploader filter and the redirect protection policy consistent. */
-object FilebrokerUploaderPolicy {
+object FilebrokerPostLookup {
     @JvmStatic
     fun isPreferredUploader(api: FilebrokerApi, uploaderPk: Long): Boolean =
         uploaderPk == 1L || uploaderPk == api.currentLogin?.user?.pk

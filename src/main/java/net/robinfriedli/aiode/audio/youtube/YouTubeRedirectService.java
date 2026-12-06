@@ -1,7 +1,7 @@
 package net.robinfriedli.aiode.audio.youtube;
 
 import net.robinfriedli.aiode.filebroker.FilebrokerPlayableWrapper;
-import net.robinfriedli.aiode.filebroker.FilebrokerUploaderPolicy;
+import net.robinfriedli.aiode.filebroker.FilebrokerPostLookup;
 import net.robinfriedli.filebroker.FilebrokerApi;
 import org.hibernate.Session;
 import org.slf4j.Logger;
@@ -9,7 +9,6 @@ import org.slf4j.LoggerFactory;
 
 import javax.annotation.Nullable;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 /**
@@ -30,17 +29,19 @@ public final class YouTubeRedirectService {
             if (postPk == null) {
                 return null;
             }
-            FilebrokerApi.PostDetailed post = api.getPostAsync(postPk).get(10, TimeUnit.SECONDS);
+
+            FilebrokerApi.PostDetailed post = FilebrokerPostLookup.findAccessiblePost(api, postPk);
+            if (post == null) {
+                LOGGER.warn("Filebroker post for redirected youtube video {} has become unavailable", videoId);
+                return null;
+            }
+
             return new FilebrokerPlayableWrapper(new FilebrokerApi.Post(post));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return null;
         } catch (ExecutionException | TimeoutException | RuntimeException e) {
-            if (e.getCause() instanceof FilebrokerApi.InvalidHttpResponseException filebrokerApiException && filebrokerApiException.getStatus() == 403) {
-                LOGGER.warn("Filebroker post for redirected youtube video {} has become unavailable", videoId);
-            } else {
-                LOGGER.error("Failed to load filebroker post for redirected youtube video " + videoId, e);
-            }
+            LOGGER.error("Failed to load filebroker post for redirected youtube video " + videoId, e);
             return null;
         }
     }
@@ -52,7 +53,7 @@ public final class YouTubeRedirectService {
     public static FilebrokerApi.PostDetailed findAccessibleFilebrokerPost(Session session, FilebrokerApi api, String videoId)
         throws InterruptedException, ExecutionException, TimeoutException {
         Long postPk = findMappedPostPk(session, videoId);
-        return postPk == null ? null : FilebrokerUploaderPolicy.findAccessiblePost(api, postPk);
+        return postPk == null ? null : FilebrokerPostLookup.findAccessiblePost(api, postPk);
     }
 
     @Nullable
