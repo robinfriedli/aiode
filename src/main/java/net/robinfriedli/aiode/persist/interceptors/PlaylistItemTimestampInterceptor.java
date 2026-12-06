@@ -1,13 +1,11 @@
 package net.robinfriedli.aiode.persist.interceptors;
 
-import java.io.Serializable;
-import java.util.Date;
-
-import org.slf4j.Logger;
-
 import net.robinfriedli.aiode.entities.PlaylistItem;
 import org.hibernate.Interceptor;
 import org.hibernate.type.Type;
+import org.slf4j.Logger;
+
+import java.util.Date;
 
 public class PlaylistItemTimestampInterceptor extends ChainableInterceptor {
 
@@ -16,7 +14,7 @@ public class PlaylistItemTimestampInterceptor extends ChainableInterceptor {
     }
 
     @Override
-    public void onSaveChained(Object entity, Serializable id, Object[] state, String[] propertyNames, Type[] types) {
+    public void onPersistChained(Object entity, Object id, Object[] state, String[] propertyNames, Type[] types) {
         if (entity instanceof PlaylistItem) {
             Date createdTimestamp = new Date();
             ((PlaylistItem) entity).setCreatedTimestamp(createdTimestamp);

@@ -149,7 +149,7 @@ impl EventHandler for DiscordEventHandler {
 
     async fn guild_create(&self, _ctx: Context, guild: Guild, is_new: Option<bool>) {
         if is_new.unwrap_or(true) {
-            log::info!("Joined guild \"{}\" ({})", &guild.name, guild.id.get());
+            log::info!("Joined guild \"{}\" ({})", guild.name, guild.id.get());
 
             match acquire_db_connection().await {
                 Ok(mut connection) => {
@@ -166,10 +166,17 @@ impl EventHandler for DiscordEventHandler {
                     match res {
                         Ok(rows) => {
                             if rows > 0 {
-                                log::info!("Inserted absent guild_specification for guild \"{}\" ({})", &guild.name, guild.id.get());
+                                log::info!(
+                                    "Inserted absent guild_specification for guild \"{}\" ({})",
+                                    guild.name,
+                                    guild.id.get()
+                                );
                             }
                         }
-                        Err(e) => log::error!("Failed to create potentially missing guild_specification for guild {}: {e}", guild.id.get())
+                        Err(e) => log::error!(
+                            "Failed to create potentially missing guild_specification for guild {}: {e}",
+                            guild.id.get()
+                        ),
                     }
                 }
                 Err(e) => log::error!(

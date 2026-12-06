@@ -79,7 +79,7 @@ public class SetRedirectedSpotifyTrackNameTask implements StartupTask {
 
             List<List<String>> batches = Lists.partition(Lists.newArrayList(itemsToMigrate.keySet()), 50);
             for (List<String> batch : batches) {
-                Track[] tracks = spotifyApi.getSeveralTracks(batch.toArray(new String[0])).build().execute();
+                Track[] tracks = spotifyApi.getSeveralTracks(String.join(",", batch)).build().execute();
                 for (Track track : tracks) {
                     XmlElement playlistItem = itemsToMigrate.get(track.getId());
                     playlistItem.setAttribute("spotifyTrackName", track.getName());

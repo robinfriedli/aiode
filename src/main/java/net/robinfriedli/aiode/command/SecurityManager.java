@@ -1,18 +1,5 @@
 package net.robinfriedli.aiode.command;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.util.List;
-import java.util.Optional;
-import java.util.Set;
-
-import javax.annotation.Nullable;
-
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import com.google.common.base.Strings;
 import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.entities.Guild;
@@ -26,8 +13,19 @@ import net.robinfriedli.aiode.exceptions.NoResultsFoundException;
 import net.robinfriedli.aiode.persist.qb.QueryBuilderFactory;
 import net.robinfriedli.aiode.persist.qb.interceptor.interceptors.AccessConfigurationPartitionInterceptor;
 import org.json.JSONObject;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+
+import javax.annotation.Nullable;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 
 /**
  * Manager that evaluates permission for a specific action represented by a command identifier or other permission target
@@ -163,16 +161,17 @@ public class SecurityManager {
         try {
             String glyphEndpoint = springPropertiesConfig.getPrivateProperty("glyph.endpoint_url");
             if (!Strings.isNullOrEmpty(glyphEndpoint)) {
-                HttpClient httpClient = HttpClient.newHttpClient();
-                URI path = URI.create(glyphEndpoint).resolve(URI.create("is-aiode-supporter/" + user.getId()));
-                HttpRequest httpRequest = HttpRequest.newBuilder(path).GET().build();
-                HttpResponse<String> response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString());
-                if (response.statusCode() >= 300) {
-                    throw new IllegalStateException(String.format("Request to %s failed with status %d", path, response.statusCode()));
-                }
+                try (HttpClient httpClient = HttpClient.newHttpClient()) {
+                    URI path = URI.create(glyphEndpoint).resolve(URI.create("is-aiode-supporter/" + user.getId()));
+                    HttpRequest httpRequest = HttpRequest.newBuilder(path).GET().build();
+                    HttpResponse<String> response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString());
+                    if (response.statusCode() >= 300) {
+                        throw new IllegalStateException(String.format("Request to %s failed with status %d", path, response.statusCode()));
+                    }
 
-                JSONObject jsonResponse = new JSONObject(response.body());
-                isSupporter = jsonResponse.getBoolean("is_supporter");
+                    JSONObject jsonResponse = new JSONObject(response.body());
+                    isSupporter = jsonResponse.getBoolean("is_supporter");
+                }
             } else {
                 isSupporter = false;
             }

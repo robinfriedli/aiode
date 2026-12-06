@@ -1,42 +1,25 @@
 package net.robinfriedli.aiode.audio.spotify;
 
+import com.google.common.collect.Lists;
+import net.robinfriedli.aiode.Aiode;
+import net.robinfriedli.aiode.concurrent.ThreadContext;
+import net.robinfriedli.aiode.function.SpotifyInvoker;
+import org.apache.hc.core5.http.ParseException;
+import se.michaelthelin.spotify.SpotifyApi;
+import se.michaelthelin.spotify.enums.CountryCode;
+import se.michaelthelin.spotify.exceptions.SpotifyWebApiException;
+import se.michaelthelin.spotify.model_objects.IPlaylistItem;
+import se.michaelthelin.spotify.model_objects.specification.*;
+import se.michaelthelin.spotify.requests.data.AbstractDataPagingRequest;
+import se.michaelthelin.spotify.requests.data.AbstractDataRequest;
+
 import java.io.IOException;
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
+import java.util.*;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
-import org.apache.hc.core5.http.ParseException;
-
-import com.google.common.collect.Lists;
-import com.neovisionaries.i18n.CountryCode;
-import net.robinfriedli.aiode.Aiode;
-import net.robinfriedli.aiode.concurrent.ThreadContext;
-import net.robinfriedli.aiode.function.SpotifyInvoker;
-import se.michaelthelin.spotify.SpotifyApi;
-import se.michaelthelin.spotify.exceptions.SpotifyWebApiException;
-import se.michaelthelin.spotify.model_objects.IPlaylistItem;
-import se.michaelthelin.spotify.model_objects.specification.Album;
-import se.michaelthelin.spotify.model_objects.specification.AlbumSimplified;
-import se.michaelthelin.spotify.model_objects.specification.Artist;
-import se.michaelthelin.spotify.model_objects.specification.Episode;
-import se.michaelthelin.spotify.model_objects.specification.EpisodeSimplified;
-import se.michaelthelin.spotify.model_objects.specification.Paging;
-import se.michaelthelin.spotify.model_objects.specification.Playlist;
-import se.michaelthelin.spotify.model_objects.specification.PlaylistSimplified;
-import se.michaelthelin.spotify.model_objects.specification.PlaylistTrack;
-import se.michaelthelin.spotify.model_objects.specification.Show;
-import se.michaelthelin.spotify.model_objects.specification.ShowSimplified;
-import se.michaelthelin.spotify.model_objects.specification.Track;
-import se.michaelthelin.spotify.model_objects.specification.TrackSimplified;
-import se.michaelthelin.spotify.requests.data.AbstractDataPagingRequest;
-import se.michaelthelin.spotify.requests.data.AbstractDataRequest;
-
-import static net.robinfriedli.aiode.util.SearchEngine.*;
+import static net.robinfriedli.aiode.util.SearchEngine.getBestLevenshteinMatches;
 
 /**
  * Service to request data from the Spotify API. Be sure to call these methods with the appropriate Spotify credentials,
@@ -44,6 +27,9 @@ import static net.robinfriedli.aiode.util.SearchEngine.*;
  * of the AbstractCommand
  */
 public class SpotifyService {
+
+    private static final int SEARCH_PAGE_SIZE = 10;
+    private static final int MAX_SEARCH_CANDIDATES = 500;
 
     private final SpotifyApi spotifyApi;
 
@@ -56,7 +42,7 @@ public class SpotifyService {
     }
 
     /**
-     * Wrapper around {@link SpotifyApi#getSeveralTracks(String...)} that uses the current market and performs several
+     * Wrapper around {@link SpotifyApi#getSeveralTracks(String)} that uses the current market and performs several
      * requests if the length of the provided array exceeds 50 automatically.
      *
      * @param ids Spotify track ids to lookup
@@ -65,7 +51,7 @@ public class SpotifyService {
         List<Track> tracks = Lists.newArrayList();
         List<List<String>> batches = Lists.partition(Arrays.asList(ids), 50);
         for (List<String> batch : batches) {
-            Track[] result = spotifyApi.getSeveralTracks(batch.toArray(new String[0])).market(getCurrentMarket()).build().execute();
+            Track[] result = spotifyApi.getSeveralTracks(String.join(",", batch)).market(getCurrentMarket()).build().execute();
             tracks.addAll(Arrays.asList(result));
         }
 
@@ -77,7 +63,7 @@ public class SpotifyService {
     }
 
     /**
-     * Wrapper around {@link SpotifyApi#getSeveralEpisodes(String...)} that uses the current market and performs several
+     * Wrapper around {@link SpotifyApi#getSeveralEpisodes(String)} that uses the current market and performs several
      * requests if the length of the provided array exceeds 50 automatically.
      *
      * @param ids Spotify track ids to lookup
@@ -86,7 +72,7 @@ public class SpotifyService {
         List<Episode> tracks = Lists.newArrayList();
         List<List<String>> batches = Lists.partition(Arrays.asList(ids), 50);
         for (List<String> batch : batches) {
-            Episode[] result = spotifyApi.getSeveralEpisodes(batch.toArray(new String[0])).market(getCurrentMarket()).build().execute();
+            Episode[] result = spotifyApi.getSeveralEpisodes(String.join(",", batch)).market(getCurrentMarket()).build().execute();
             tracks.addAll(Arrays.asList(result));
         }
 
@@ -106,7 +92,7 @@ public class SpotifyService {
     }
 
     public List<Track> searchTrack(String searchTerm, boolean limitToLibrary) throws IOException, SpotifyWebApiException, ParseException {
-        return searchTrack(searchTerm, limitToLibrary, 20);
+        return searchTrack(searchTerm, limitToLibrary, 10);
     }
 
     public List<Track> searchTrack(String searchTerm, boolean limitToLibrary, int limit) throws IOException, SpotifyWebApiException, ParseException {
@@ -127,37 +113,64 @@ public class SpotifyService {
     }
 
     public List<PlaylistSimplified> searchPlaylist(String searchTerm) throws IOException, SpotifyWebApiException, ParseException {
-        return searchPlaylist(searchTerm, 20);
+        return searchPlaylist(searchTerm, 10);
     }
 
-    public List<PlaylistSimplified> searchPlaylist(String searchTerm, int limit) throws IOException, SpotifyWebApiException, ParseException {
-        PlaylistSimplified[] results = spotifyApi.searchPlaylists(searchTerm).market(getCurrentMarket()).limit(limit).build().execute().getItems();
-        return getBestLevenshteinMatches(results, searchTerm.toLowerCase(), playlist -> playlist.getName().toLowerCase());
+    public List<PlaylistSimplified> searchPlaylist(String searchTerm, int limit)
+        throws IOException, SpotifyWebApiException, ParseException {
+
+        List<PlaylistSimplified> results = searchItem(
+            false,
+            limit,
+            () -> spotifyApi.searchPlaylists(searchTerm).market(getCurrentMarket()),
+            null
+        );
+
+        return getBestLevenshteinMatches(
+            results.toArray(PlaylistSimplified[]::new),
+            searchTerm.toLowerCase(),
+            playlist -> playlist.getName().toLowerCase()
+        );
     }
 
     public List<PlaylistSimplified> searchOwnPlaylist(String searchTerm) throws IOException, SpotifyWebApiException, ParseException {
-        return searchOwnPlaylist(searchTerm, 20);
+        return searchOwnPlaylist(searchTerm, 10);
     }
 
-    public List<PlaylistSimplified> searchOwnPlaylist(String searchTerm, int absoluteLimit) throws IOException, SpotifyWebApiException, ParseException {
+    public List<PlaylistSimplified> searchOwnPlaylist(String searchTerm, int absoluteLimit)
+        throws IOException, SpotifyWebApiException, ParseException {
         List<PlaylistSimplified> playlists = Lists.newArrayList();
-        int limit = Math.min(absoluteLimit, 50);
+        int pageSize = 50;
         int offset = 0;
         String nextPage;
+
         do {
-            Paging<PlaylistSimplified> paging = spotifyApi.getListOfCurrentUsersPlaylists().offset(offset).limit(limit).build().execute();
+            Paging<PlaylistSimplified> paging = spotifyApi.getCurrentUsersPlaylists()
+                .offset(offset)
+                .limit(pageSize)
+                .build()
+                .execute();
+
             playlists.addAll(Arrays.asList(paging.getItems()));
-            offset = offset + limit;
+            offset += pageSize;
             nextPage = paging.getNext();
         } while (nextPage != null);
-        List<PlaylistSimplified> bestMatches = getBestLevenshteinMatches(playlists, searchTerm, PlaylistSimplified::getName);
-        return bestMatches.size() <= absoluteLimit ? bestMatches : bestMatches.subList(0, absoluteLimit);
+
+        List<PlaylistSimplified> bestMatches = getBestLevenshteinMatches(
+            playlists,
+            searchTerm,
+            PlaylistSimplified::getName
+        );
+
+        return bestMatches.size() <= absoluteLimit
+            ? bestMatches
+            : bestMatches.subList(0, absoluteLimit);
     }
 
     public List<SpotifyTrack> getPlaylistTracks(String playlistId) throws IOException, SpotifyWebApiException, ParseException {
-        return getItemsOf(() -> spotifyApi.getPlaylistsItems(playlistId).market(getCurrentMarket()), (results, batch) -> results.addAll(Arrays.stream(batch)
+        return getItemsOf(() -> spotifyApi.getPlaylistItems(playlistId).market(getCurrentMarket()), (results, batch) -> results.addAll(Arrays.stream(batch)
             .filter(Objects::nonNull)
-            .map(PlaylistTrack::getTrack)
+            .map(PlaylistTrack::getItem)
             .filter(Objects::nonNull)
             .map(SpotifyTrack::wrap)
             .collect(Collectors.toList())
@@ -177,7 +190,7 @@ public class SpotifyService {
     }
 
     public List<AlbumSimplified> searchAlbum(String searchTerm, boolean limitToLibrary) throws IOException, SpotifyWebApiException, ParseException {
-        return searchAlbum(searchTerm, limitToLibrary, 20);
+        return searchAlbum(searchTerm, limitToLibrary, 10);
     }
 
     public List<AlbumSimplified> searchAlbum(String searchTerm, boolean limitToLibrary, int limit) throws IOException, SpotifyWebApiException, ParseException {
@@ -186,8 +199,8 @@ public class SpotifyService {
     }
 
     public List<Track> getAlbumTracks(String albumId) throws IOException, SpotifyWebApiException, ParseException {
-        ResultHandler<Track, TrackSimplified> resultHandler = getResultHandler(TrackSimplified::getId, ids -> spotifyApi.getSeveralTracks(ids).market(getCurrentMarket()));
-        return getItemsOf(() -> spotifyApi.getAlbumsTracks(albumId).market(getCurrentMarket()), resultHandler);
+        ResultHandler<Track, TrackSimplified> resultHandler = getResultHandler(TrackSimplified::getId, ids -> spotifyApi.getSeveralTracks(String.join(",", ids)).market(getCurrentMarket()));
+        return getItemsOf(() -> spotifyApi.getAlbumTracks(albumId).market(getCurrentMarket()), resultHandler);
     }
 
     public List<Track> getAlbumTracks(AlbumSimplified albumSimplified) throws IOException, SpotifyWebApiException, ParseException {
@@ -195,7 +208,7 @@ public class SpotifyService {
     }
 
     public List<ShowSimplified> searchShow(String searchTerm) throws IOException, SpotifyWebApiException, ParseException {
-        return searchShow(searchTerm, false, 20);
+        return searchShow(searchTerm, false, 10);
     }
 
     public List<ShowSimplified> searchShow(String searchTerm, int limit) throws IOException, SpotifyWebApiException, ParseException {
@@ -203,7 +216,7 @@ public class SpotifyService {
     }
 
     public List<ShowSimplified> searchShow(String searchTerm, boolean limitToLibrary) throws IOException, SpotifyWebApiException, ParseException {
-        return searchShow(searchTerm, limitToLibrary, 20);
+        return searchShow(searchTerm, limitToLibrary, 10);
     }
 
     public List<ShowSimplified> searchShow(String searchTerm, boolean limitToLibrary, int limit) throws IOException, SpotifyWebApiException, ParseException {
@@ -212,7 +225,7 @@ public class SpotifyService {
     }
 
     public List<Episode> searchEpisode(String searchTerm) throws IOException, SpotifyWebApiException, ParseException {
-        return searchEpisode(searchTerm, false, 20);
+        return searchEpisode(searchTerm, false, 10);
     }
 
     public List<Episode> searchEpisode(String searchTerm, int limit) throws IOException, SpotifyWebApiException, ParseException {
@@ -220,7 +233,7 @@ public class SpotifyService {
     }
 
     public List<Episode> searchEpisode(String searchTerm, boolean limitToLibrary) throws IOException, SpotifyWebApiException, ParseException {
-        return searchEpisode(searchTerm, limitToLibrary, 20);
+        return searchEpisode(searchTerm, limitToLibrary, 10);
     }
 
     public List<Episode> searchEpisode(String searchTerm, boolean limitToLibrary, int limit) throws IOException, SpotifyWebApiException, ParseException {
@@ -233,7 +246,7 @@ public class SpotifyService {
             // boolean value at the same index as the null-filtered list of episode ids, which might have a different
             // size, and finally iterates over the original array of EpisodeSimplified[] and retrieves the boolean value
             // for its id and maps false if absent.
-            String[] ids = Arrays.stream(batch).map(EpisodeSimplified::getId).toArray(String[]::new);
+            String ids = Arrays.stream(batch).map(EpisodeSimplified::getId).collect(Collectors.joining(","));
             Episode[] episodes = spotifyApi.getSeveralEpisodes(ids).market(getCurrentMarket()).build().execute();
 
             List<String> episodeIds = Lists.newArrayList();
@@ -245,7 +258,7 @@ public class SpotifyService {
                 }
             }
 
-            Boolean[] isInLibrary = spotifyApi.checkUsersSavedShows(showIds.toArray(new String[0])).build().execute();
+            Boolean[] isInLibrary = spotifyApi.checkUsersSavedShows(String.join(",", showIds)).build().execute();
             Map<String, Boolean> episodeInLibraryMap = new HashMap<>();
 
             if (isInLibrary.length != episodeIds.size()) {
@@ -274,46 +287,50 @@ public class SpotifyService {
         return spotifyApi;
     }
 
-    private <T, R extends AbstractDataPagingRequest.Builder<T, ?>> List<T> searchItem(boolean limitToLibrary,
-                                                                                      int limit,
-                                                                                      Supplier<R> requestSupplier,
-                                                                                      LibraryCheckFunction<T> libraryCheckFunction) throws IOException, SpotifyWebApiException, ParseException {
+    private <T, R extends AbstractDataPagingRequest.Builder<T, ?>> List<T> searchItem(
+        boolean limitToLibrary,
+        int limit,
+        Supplier<R> requestSupplier,
+        LibraryCheckFunction<T> libraryCheckFunction
+    ) throws IOException, SpotifyWebApiException, ParseException {
         List<T> results = Lists.newArrayList();
 
-        if (limit <= 50) {
-            T[] items = requestSupplier.get().limit(limit).build().execute().getItems();
-            Boolean[] isInLibrary = limitToLibrary ? libraryCheckFunction.check(items) : null;
-            for (int i = 0; i < items.length; i++) {
-                if (results.size() < limit && (!limitToLibrary || isInLibrary[i])) {
+        int candidateLimit = limitToLibrary && limit > 50
+            ? MAX_SEARCH_CANDIDATES
+            : Math.min(limit, MAX_SEARCH_CANDIDATES);
+
+        int offset = 0;
+
+        while (offset < candidateLimit && results.size() < limit) {
+            int pageSize = Math.min(SEARCH_PAGE_SIZE, candidateLimit - offset);
+
+            Paging<T> paging = requestSupplier.get()
+                .limit(pageSize)
+                .offset(offset)
+                .build()
+                .execute();
+
+            T[] items = paging.getItems();
+
+            if (items.length == 0) {
+                break;
+            }
+
+            Boolean[] isInLibrary = limitToLibrary
+                ? libraryCheckFunction.check(items)
+                : null;
+
+            for (int i = 0; i < items.length && results.size() < limit; i++) {
+                if (!limitToLibrary || isInLibrary[i]) {
                     results.add(items[i]);
                 }
             }
-        } else {
-            String next;
-            int i = 0;
-            do {
-                Paging<T> paging = requestSupplier.get().limit(50).offset(i * 50).build().execute();
-                next = paging.getNext();
-                T[] items = paging.getItems();
 
-                if (items.length == 0) {
-                    break;
-                }
+            if (paging.getNext() == null) {
+                break;
+            }
 
-                Boolean[] isInLibrary = limitToLibrary ? libraryCheckFunction.check(items) : null;
-                for (int j = 0; j < items.length; j++) {
-                    boolean itemIsInLibrary = !limitToLibrary || isInLibrary[j];
-                    if (itemIsInLibrary) {
-                        if (results.size() < limit) {
-                            results.add(items[j]);
-                        } else {
-                            return results;
-                        }
-                    }
-                }
-
-                i++;
-            } while (next != null && i < 10 && results.size() < limit);
+            offset += pageSize;
         }
 
         return results;
@@ -335,18 +352,30 @@ public class SpotifyService {
         return results;
     }
 
-    private <S, T extends IPlaylistItem, R extends AbstractDataRequest.Builder<T[], ?>> ResultHandler<T, S> getResultHandler(Function<S, String> idExtractor, Function<String[], R> requestProducer) {
+    private <S, T extends IPlaylistItem, R extends AbstractDataRequest.Builder<T[], ?>> ResultHandler<T, S> getResultHandler(
+        Function<S, String> idExtractor,
+        Function<String, R> requestProducer
+    ) {
         return (results, batch) -> {
-            String[] ids = Arrays.stream(batch).filter(Objects::nonNull).map(idExtractor).toArray(String[]::new);
+            String ids = Arrays.stream(batch)
+                .filter(Objects::nonNull)
+                .map(idExtractor)
+                .collect(Collectors.joining(","));
+
             T[] result = requestProducer.apply(ids).build().execute();
             results.addAll(Arrays.stream(result).filter(Objects::nonNull).toList());
         };
     }
 
-    private <T> LibraryCheckFunction<T> getLibraryCheckFunction(Function<T, String> idExtractor,
-                                                                Function<String[], ? extends AbstractDataRequest.Builder<Boolean[], ?>> libraryCheckRequestProducer) {
+    private <T> LibraryCheckFunction<T> getLibraryCheckFunction(
+        Function<T, String> idExtractor,
+        Function<String, ? extends AbstractDataRequest.Builder<Boolean[], ?>> libraryCheckRequestProducer
+    ) {
         return batch -> {
-            String[] ids = Arrays.stream(batch).map(idExtractor).toArray(String[]::new);
+            String ids = Arrays.stream(batch)
+                .map(idExtractor)
+                .collect(Collectors.joining(","));
+
             return libraryCheckRequestProducer.apply(ids).build().execute();
         };
     }

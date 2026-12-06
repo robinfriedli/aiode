@@ -93,7 +93,7 @@ public class SpotifyTrack {
 
     public Boolean getIsExplicit() {
         return exhaustiveMatch(
-            Track::getIsExplicit,
+            Track::getExplicit,
             Episode::getExplicit
         );
     }
@@ -122,7 +122,7 @@ public class SpotifyTrack {
     public Boolean getIsPlayable() {
         return exhaustiveMatch(
             Track::getIsPlayable,
-            Episode::getPlayable
+            Episode::getIsPlayable
         );
     }
 

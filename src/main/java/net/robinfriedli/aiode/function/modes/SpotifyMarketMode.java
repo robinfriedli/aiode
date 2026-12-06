@@ -1,12 +1,12 @@
 package net.robinfriedli.aiode.function.modes;
 
-import java.util.concurrent.Callable;
-
-import com.neovisionaries.i18n.CountryCode;
 import net.robinfriedli.aiode.audio.spotify.SpotifyContext;
 import net.robinfriedli.aiode.concurrent.ThreadContext;
 import net.robinfriedli.exec.AbstractNestedModeWrapper;
 import org.jetbrains.annotations.NotNull;
+import se.michaelthelin.spotify.enums.CountryCode;
+
+import java.util.concurrent.Callable;
 
 /**
  * Set the Spotify market used for requests in the current {@link SpotifyContext}.

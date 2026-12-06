@@ -2,15 +2,14 @@ use std::{fs, io};
 
 use diesel::{ConnectionError, ConnectionResult};
 use diesel_async::{
+    AsyncPgConnection,
     pg::TransactionBuilder,
     pooled_connection::{
-        deadpool::{Object, Pool},
         AsyncDieselConnectionManager, ManagerConfig,
+        deadpool::{Object, Pool},
     },
-    scoped_futures::ScopedBoxFuture,
-    AsyncPgConnection,
 };
-use futures::{future::BoxFuture, FutureExt};
+use futures::{FutureExt, future::BoxFuture};
 use lazy_static::lazy_static;
 use rustls::pki_types::CertificateDer;
 
@@ -57,62 +56,86 @@ pub async fn acquire_db_connection() -> Result<DbConnection, Error> {
         .map_err(|e| Error::DatabaseConnectionError(e.to_string()))
 }
 
-pub async fn run_retryable_transaction<'b, 'c, T: 'b, F>(
+pub trait AsyncFunc<T, R>:
+    AsyncFnOnce(T) -> R + FnOnce(T) -> <Self as AsyncFunc<T, R>>::Fut
+{
+    type Fut: Future<Output = R>;
+}
+
+impl<F, T, Fut, R> AsyncFunc<T, R> for F
+where
+    F: AsyncFnOnce(T) -> R + FnOnce(T) -> Fut,
+    Fut: Future<Output = R>,
+{
+    type Fut = Fut;
+}
+
+pub async fn run_retryable_transaction<'a, T, F>(
     connection: &mut AsyncPgConnection,
     function: F,
 ) -> Result<T, Error>
 where
-    F: for<'r> FnOnce(
-            &'r mut AsyncPgConnection,
-        ) -> ScopedBoxFuture<'b, 'r, Result<T, TransactionRuntimeError>>
-        + Clone
-        + Send
-        + 'c,
+    T: Send + 'a,
+    F: Clone + Send + 'a,
+    for<'r> F: AsyncFnOnce(&'r mut AsyncPgConnection) -> Result<T, TransactionRuntimeError>
+        + AsyncFunc<&'r mut AsyncPgConnection, Result<T, TransactionRuntimeError>>,
+    for<'r> <F as AsyncFunc<&'r mut AsyncPgConnection, Result<T, TransactionRuntimeError>>>::Fut:
+        Send,
+    TransactionRuntimeError: From<diesel::result::Error>,
 {
     run_retryable_transaction_with_level(connection.build_transaction().read_committed(), function)
         .await
 }
 
-pub async fn run_serializable_transaction<'b, 'c, T: 'b, F>(
+pub async fn run_serializable_transaction<'a, T, F>(
     connection: &mut AsyncPgConnection,
     function: F,
 ) -> Result<T, Error>
 where
-    F: for<'r> FnOnce(
-            &'r mut AsyncPgConnection,
-        ) -> ScopedBoxFuture<'b, 'r, Result<T, TransactionRuntimeError>>
-        + Clone
-        + Send
-        + 'c,
+    T: Send + 'a,
+    F: Clone + Send + 'a,
+    for<'r> F: AsyncFnOnce(&'r mut AsyncPgConnection) -> Result<T, TransactionRuntimeError>
+        + AsyncFunc<&'r mut AsyncPgConnection, Result<T, TransactionRuntimeError>>,
+    for<'r> <F as AsyncFunc<&'r mut AsyncPgConnection, Result<T, TransactionRuntimeError>>>::Fut:
+        Send,
+    TransactionRuntimeError: From<diesel::result::Error>,
 {
     run_retryable_transaction_with_level(connection.build_transaction().serializable(), function)
         .await
 }
 
-async fn run_retryable_transaction_with_level<'b, 'c, T, F>(
-    mut transaction_builder: TransactionBuilder<'c, AsyncPgConnection>,
+async fn run_retryable_transaction_with_level<'a, T, F>(
+    mut transaction_builder: TransactionBuilder<'a, AsyncPgConnection>,
     function: F,
 ) -> Result<T, Error>
 where
-    T: 'b,
-    F: for<'r> FnOnce(
-            &'r mut AsyncPgConnection,
-        ) -> ScopedBoxFuture<'b, 'r, Result<T, TransactionRuntimeError>>
-        + Clone
-        + Send
-        + 'c,
+    T: Send + 'a,
+    F: Clone + Send + 'a,
+    for<'r> F: AsyncFnOnce(&'r mut AsyncPgConnection) -> Result<T, TransactionRuntimeError>
+        + AsyncFunc<&'r mut AsyncPgConnection, Result<T, TransactionRuntimeError>>,
+    for<'r> <F as AsyncFunc<&'r mut AsyncPgConnection, Result<T, TransactionRuntimeError>>>::Fut:
+        Send,
+    TransactionRuntimeError: From<diesel::result::Error>,
 {
     let mut retry_count: usize = 0;
     loop {
         retry_count += 1;
+
         let transaction_result = transaction_builder
             .run::<_, TransactionRuntimeError, _>(function.clone())
             .await;
 
         match transaction_result {
-            Err(TransactionRuntimeError::Retry(_)) if retry_count <= 10 => { /* retry max 10 attempts */
+            Err(TransactionRuntimeError::Retry(_)) if retry_count <= 10 => {
+                /* retry max 10 attempts */
+                log::warn!(
+                    "Retrying transaction after serialization failure, constraint violation or other Retry Error"
+                );
             }
-            Err(TransactionRuntimeError::Retry(e)) => break Err(e),
+            Err(TransactionRuntimeError::Retry(e)) => {
+                log::error!("Maximum transaction retry count reached, aborting transaction: {e}");
+                break Err(e);
+            }
             Err(TransactionRuntimeError::Rollback(e)) => break Err(e),
             Ok(res) => break Ok(res),
         }
@@ -121,7 +144,7 @@ where
 
 // enable TLS for AsyncPgConnection, see https://github.com/weiznich/diesel_async/blob/main/examples/postgres/pooled-with-rustls
 
-fn establish_pg_ssl_connection(config: &str) -> BoxFuture<ConnectionResult<AsyncPgConnection>> {
+fn establish_pg_ssl_connection(config: &str) -> BoxFuture<'_, ConnectionResult<AsyncPgConnection>> {
     let fut = async {
         // We first set up the way we want rustls to work.
         let rustls_config = rustls::ClientConfig::builder()

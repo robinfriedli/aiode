@@ -1,16 +1,5 @@
 package net.robinfriedli.aiode.audio;
 
-import java.util.concurrent.CancellationException;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-
-import javax.annotation.Nullable;
-
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import com.sedmelluq.discord.lavaplayer.player.AudioLoadResultHandler;
 import com.sedmelluq.discord.lavaplayer.player.AudioPlayer;
 import com.sedmelluq.discord.lavaplayer.player.AudioPlayerManager;
@@ -18,6 +7,11 @@ import com.sedmelluq.discord.lavaplayer.tools.FriendlyException;
 import com.sedmelluq.discord.lavaplayer.track.AudioItem;
 import com.sedmelluq.discord.lavaplayer.track.AudioPlaylist;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrack;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import javax.annotation.Nullable;
+import java.util.concurrent.*;
 
 /**
  * Loads an {@link AudioTrack} or {@link AudioPlaylist} from lavaplayer from any given URL which then can be played by
@@ -56,6 +50,27 @@ public class AudioTrackLoader {
      */
     @Nullable
     public AudioItem loadByIdentifier(String identifier, long timeout, TimeUnit unit) {
+        try {
+            return loadByIdentifierStrict(identifier, timeout, unit);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (TimeoutException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Like loadByIdentifier, but a timeout or interruption is not a definitive search miss.
+     */
+    @Nullable
+    public AudioItem loadByIdentifierStrict(String identifier) throws InterruptedException, TimeoutException {
+        return loadByIdentifierStrict(identifier, 2, TimeUnit.MINUTES);
+    }
+
+    @Nullable
+    public AudioItem loadByIdentifierStrict(String identifier, long timeout, TimeUnit unit)
+        throws InterruptedException, TimeoutException {
         CompletableFuture<AudioItem> result = new CompletableFuture<>();
         playerManager.loadItem(identifier, new AudioLoadResultHandler() {
             @Override
@@ -84,9 +99,6 @@ public class AudioTrackLoader {
 
         try {
             return result.get(timeout, unit);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return null;
         } catch (ExecutionException e) {
             Throwable cause = e.getCause();
             if (cause instanceof RuntimeException) {
@@ -96,7 +108,7 @@ public class AudioTrackLoader {
             }
 
             throw new RuntimeException(e);
-        } catch (TimeoutException | CancellationException e) {
+        } catch (CancellationException e) {
             return null;
         }
     }

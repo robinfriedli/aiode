@@ -1,9 +1,19 @@
+buildscript {
+    repositories {
+        mavenCentral()
+    }
+    dependencies {
+        classpath "org.liquibase:liquibase-core:5.0.4"
+    }
+}
+
 plugins {
     id "java"
-    id "org.springframework.boot" version "3.5.11"
-    id "org.jetbrains.kotlin.jvm" version "2.3.10"
-    id "org.liquibase.gradle" version "2.2.2"
-    id "org.jetbrains.kotlin.plugin.serialization" version "2.3.10"
+    id "org.springframework.boot" version "4.2.0"
+    id "org.jetbrains.kotlin.jvm" version "2.4.21"
+    id "org.liquibase.gradle" version "3.1.1"
+    id "org.jetbrains.kotlin.plugin.serialization" version "2.4.21"
+    id "org.jetbrains.kotlin.kapt" version '2.4.21'
 }
 
 repositories {
@@ -36,77 +46,80 @@ repositories {
 compileJava.options.encoding = "UTF-8"
 
 dependencies {
-    implementation "ch.qos.logback:logback-classic:1.5.6"
+    implementation "ch.qos.logback:logback-classic:1.6.8"
 
-    implementation "com.google.apis:google-api-services-youtube:v3-rev20240417-2.0.0"
-    implementation 'com.google.guava:guava:33.1.0-jre'
+    implementation "com.google.apis:google-api-services-youtube:v3-rev20261104-2.9.2"
+    implementation 'com.google.guava:guava:33.8.0-jre'
     implementation "dev.arbjerg:lavaplayer:2.2.7"
     implementation "dev.arbjerg:lavaplayer-ext-youtube-rotator:2.2.7"
     implementation "dev.lavalink.youtube:common:2be8e542d3f6f178e048dca565892684c2e40177-SNAPSHOT"
 
-    implementation "commons-validator:commons-validator:1.8.0"
+    implementation "commons-validator:commons-validator:1.11.0"
 
-    implementation 'io.github.resilience4j:resilience4j-ratelimiter:2.2.0'
+    implementation 'io.github.resilience4j:resilience4j-ratelimiter:2.4.0'
 
-    implementation "io.ktor:ktor-client-cio:2.3.12"
-    implementation "io.ktor:ktor-client-content-negotiation:2.3.12"
-    implementation "io.ktor:ktor-client-core:2.3.12"
-    implementation "io.ktor:ktor-serialization-kotlinx-json:2.3.12"
+    implementation "io.ktor:ktor-client-cio:3.6.2"
+    implementation "io.ktor:ktor-client-content-negotiation:3.6.2"
+    implementation "io.ktor:ktor-client-core:3.6.2"
+    implementation "io.ktor:ktor-serialization-kotlinx-json:3.6.2"
 
-    implementation "org.jetbrains.kotlinx:kotlinx-datetime:0.6.0"
-    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0-RC.2"
+    implementation "org.jetbrains.kotlinx:kotlinx-datetime:0.8.0"
+    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0"
 
-    implementation "net.dv8tion:JDA:6.3.1"
+    implementation "net.dv8tion:JDA:6.7.0"
     implementation "com.github.robinfriedli:exec:1.4"
     implementation "com.github.robinfriedli:JXP:2.0.5"
     implementation "com.github.robinfriedli:StringList:1.6.1"
     implementation "com.github.robinfriedli:ThreadPool:1.2.0"
 
-    implementation("club.minnced:jdave-api:0.1.7")
-    implementation("club.minnced:jdave-native-linux-x86-64:0.1.7")
-    implementation("club.minnced:jdave-native-linux-aarch64:0.1.7")
-    implementation("club.minnced:jdave-native-win-x86-64:0.1.7")
-    implementation("club.minnced:jdave-native-darwin:0.1.7")
-    implementation("club.minnced:udpqueue-native-linux-x86-64:0.2.9")
-    implementation("club.minnced:udpqueue-native-linux-x86:0.2.9")
-    implementation("club.minnced:udpqueue-native-linux-aarch64:0.2.9")
-    implementation("club.minnced:udpqueue-native-linux-arm:0.2.9")
-    implementation("club.minnced:udpqueue-native-linux-musl-x86-64:0.2.9")
-    implementation("club.minnced:udpqueue-native-linux-musl-aarch64:0.2.9")
-    implementation("club.minnced:udpqueue-native-win-x86-64:0.2.9")
-    implementation("club.minnced:udpqueue-native-win-x86:0.2.9")
-    implementation("club.minnced:udpqueue-native-darwin:0.2.9")
+    implementation("club.minnced:jdave-api:0.1.8")
+    implementation("club.minnced:jdave-native-linux-x86-64:0.1.8")
+    implementation("club.minnced:jdave-native-linux-aarch64:0.1.8")
+    implementation("club.minnced:jdave-native-win-x86-64:0.1.8")
+    implementation("club.minnced:jdave-native-darwin:0.1.8")
+    implementation("club.minnced:udpqueue-native-linux-x86-64:0.2.12")
+    implementation("club.minnced:udpqueue-native-linux-x86:0.2.12")
+    implementation("club.minnced:udpqueue-native-linux-aarch64:0.2.12")
+    implementation("club.minnced:udpqueue-native-linux-arm:0.2.12")
+    implementation("club.minnced:udpqueue-native-linux-musl-x86-64:0.2.12")
+    implementation("club.minnced:udpqueue-native-linux-musl-aarch64:0.2.12")
+    implementation("club.minnced:udpqueue-native-win-x86-64:0.2.12")
+    implementation("club.minnced:udpqueue-native-win-x86:0.2.12")
+    implementation("club.minnced:udpqueue-native-darwin:0.2.12")
 
-    implementation "org.apache.commons:commons-collections4:4.4"
-    implementation "org.apache.commons:commons-text:1.12.0"
-    implementation "org.codehaus.groovy:groovy-all:3.0.25"
+    implementation "org.apache.commons:commons-collections4:4.6.0"
+    implementation "org.apache.commons:commons-text:1.15.0"
+    implementation "org.apache.groovy:groovy:5.1.3"
     implementation "com.github.robinfriedli:topgg-java-sdk:1a1af5964a"
-    implementation "org.ehcache:ehcache:3.10.8"
-    implementation "org.hibernate:hibernate-core:6.5.0.Final"
-    implementation "org.hibernate:hibernate-jcache:6.5.0.Final"
-    implementation "org.hibernate.validator:hibernate-validator:8.0.1.Final"
-    implementation "org.liquibase:liquibase-core:4.27.0"
-    implementation "org.postgresql:postgresql:42.7.3"
-    implementation "org.quartz-scheduler:quartz:2.3.2"
-    implementation 'org.springframework.boot:spring-boot-dependencies:3.5.11'
-    implementation 'org.springframework.boot:spring-boot-starter-web:3.5.11'
-    implementation 'org.springframework.boot:spring-boot-starter-jdbc:3.5.11'
-    implementation 'org.springframework.boot:spring-boot-starter-data-jpa:3.5.11'
-    implementation 'org.springframework:spring-core:6.1.6'
-    implementation 'org.json:json:20240303'
+    implementation "org.ehcache:ehcache:3.12.0"
+    implementation "org.hibernate.orm:hibernate-core:7.4.17.Final"
+    implementation "org.hibernate.orm:hibernate-jcache:7.4.17.Final"
+    implementation "org.hibernate.validator:hibernate-validator:9.2.0.Final"
+    implementation "org.liquibase:liquibase-core:5.0.4"
+    implementation "org.postgresql:postgresql:42.7.15"
+    implementation "org.quartz-scheduler:quartz:2.5.2"
+    implementation platform("org.springframework.boot:spring-boot-dependencies:4.2.0")
+    implementation "org.springframework.boot:spring-boot-starter-web"
+    implementation "org.springframework.boot:spring-boot-starter-jdbc"
+    implementation "org.springframework.boot:spring-boot-starter-data-jpa"
+    implementation "org.springframework.boot:spring-boot-starter-liquibase"
+    implementation 'org.springframework:spring-core:7.1.0'
+    implementation 'org.json:json:20260814'
 
     // check if IPlaylistItem implementations were added when upgrading and update SpotifyTrack accordingly
-    implementation 'se.michaelthelin.spotify:spotify-web-api-java:9.4.0'
+    implementation 'se.michaelthelin.spotify:spotify-web-api-java:11.0.0'
 
-    liquibaseRuntime "org.liquibase:liquibase-core:4.27.0"
-    liquibaseRuntime "org.liquibase.ext:liquibase-hibernate6:4.27.0"
+    liquibaseRuntime "org.liquibase:liquibase-core:5.0.4"
+    liquibaseRuntime "org.liquibase.ext:liquibase-hibernate7:5.0.4"
+    liquibaseRuntime "info.picocli:picocli:4.7.7"
     liquibaseRuntime sourceSets.main.runtimeClasspath
     liquibaseRuntime sourceSets.main.output
 
-    testImplementation 'org.testng:testng:7.10.2'
-    testImplementation "com.google.truth:truth:1.4.2"
+    testImplementation 'org.testng:testng:7.12.0'
+    testImplementation "com.google.truth:truth:1.4.5"
 
-    annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor:3.5.11'
+    kapt 'org.springframework.boot:spring-boot-configuration-processor:4.2.0'
+    testImplementation 'org.jetbrains.kotlin:kotlin-test'
 }
 
 test {
@@ -130,9 +143,9 @@ jar {
     }
 }
 
-tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).all {
-    kotlinOptions {
-        jvmTarget = "25"
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_25
     }
 }
 
@@ -156,7 +169,7 @@ bootRun {
 liquibase {
     activities {
         main {
-            changeLogFile applicationProperties.getProperty("liquibase.change-log-path")
+            changelogFile applicationProperties.getProperty("liquibase.change-log-path")
             referenceUrl applicationProperties.getProperty("liquibase.referenceUrl")
             url applicationProperties.getProperty("spring.datasource.url")
             username privateProperties.getProperty("spring.datasource.username")

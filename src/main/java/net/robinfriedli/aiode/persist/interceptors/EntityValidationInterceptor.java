@@ -1,10 +1,5 @@
 package net.robinfriedli.aiode.persist.interceptors;
 
-import java.io.Serializable;
-import java.util.Set;
-
-import org.slf4j.Logger;
-
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
@@ -13,6 +8,9 @@ import jakarta.validation.constraints.Size;
 import net.robinfriedli.aiode.exceptions.InvalidPropertyValueException;
 import org.hibernate.Interceptor;
 import org.hibernate.type.Type;
+import org.slf4j.Logger;
+
+import java.util.Set;
 
 /**
  * Interceptor that validates constraints defined by JPA validation annotations (e.g. {@link Size}) and throws an
@@ -25,14 +23,14 @@ public class EntityValidationInterceptor extends ChainableInterceptor {
     }
 
     @Override
-    public boolean onSave(Object entity, Serializable id, Object[] state, String[] propertyNames, Type[] types) {
+    public boolean onPersist(Object entity, Object id, Object[] state, String[] propertyNames, Type[] types) {
         validateEntity(entity);
 
-        return next().onSave(entity, id, state, propertyNames, types);
+        return next().onPersist(entity, id, state, propertyNames, types);
     }
 
     @Override
-    public boolean onFlushDirty(Object entity, Serializable id, Object[] currentState, Object[] previousState, String[] propertyNames, Type[] types) {
+    public boolean onFlushDirty(Object entity, Object id, Object[] currentState, Object[] previousState, String[] propertyNames, Type[] types) {
         validateEntity(entity);
 
         return next().onFlushDirty(entity, id, currentState, previousState, propertyNames, types);

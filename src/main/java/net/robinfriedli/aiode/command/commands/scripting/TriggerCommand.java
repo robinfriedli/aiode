@@ -1,14 +1,8 @@
 package net.robinfriedli.aiode.command.commands.scripting;
 
-import java.util.List;
-import java.util.Map;
-
 import net.dv8tion.jda.api.JDA;
-import net.dv8tion.jda.api.entities.Guild;
-import net.dv8tion.jda.api.entities.IPermissionHolder;
-import net.dv8tion.jda.api.entities.Invite;
-import net.dv8tion.jda.api.entities.Member;
-import net.dv8tion.jda.api.entities.PermissionOverride;
+import net.dv8tion.jda.api.entities.*;
+import net.dv8tion.jda.api.entities.channel.ChannelFlag;
 import net.dv8tion.jda.api.entities.channel.ChannelType;
 import net.dv8tion.jda.api.entities.channel.attribute.IPermissionContainer;
 import net.dv8tion.jda.api.entities.channel.middleman.AudioChannel;
@@ -26,6 +20,11 @@ import net.robinfriedli.aiode.entities.xml.CommandContribution;
 import net.robinfriedli.aiode.scripting.ScriptCommandRunner;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.NonNull;
+
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
 
 public class TriggerCommand extends AbstractScriptCommand {
 
@@ -58,6 +57,16 @@ public class TriggerCommand extends AbstractScriptCommand {
         @Override
         public AudioChannelManager<?, ?> getManager() {
             return null;
+        }
+
+        @Override
+        public @NonNull EnumSet<ChannelFlag> getFlags() {
+            return EnumSet.noneOf(ChannelFlag.class);
+        }
+
+        @Override
+        public long getFlagsRaw() {
+            return 0;
         }
 
         @NotNull

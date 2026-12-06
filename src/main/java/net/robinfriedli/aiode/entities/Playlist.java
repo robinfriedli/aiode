@@ -1,27 +1,9 @@
 package net.robinfriedli.aiode.entities;
 
-import java.io.Serializable;
-import java.util.Collection;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Objects;
-import java.util.Set;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
-
-import org.apache.commons.lang3.tuple.Pair;
-
 import com.google.api.client.util.Sets;
 import com.google.common.base.Strings;
 import com.google.common.collect.Lists;
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.Index;
-import jakarta.persistence.OneToMany;
-import jakarta.persistence.Table;
+import jakarta.persistence.*;
 import jakarta.validation.constraints.Size;
 import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.User;
@@ -30,13 +12,20 @@ import net.robinfriedli.aiode.audio.playables.PlayableFactory;
 import net.robinfriedli.aiode.audio.spotify.SpotifyTrack;
 import net.robinfriedli.aiode.audio.spotify.SpotifyTrackBulkLoadingService;
 import net.robinfriedli.aiode.audio.spotify.SpotifyTrackKind;
-import net.robinfriedli.aiode.audio.youtube.YouTubeVideo;
+import net.robinfriedli.aiode.audio.youtube.YouTubeVideoImpl;
 import net.robinfriedli.aiode.boot.SpringPropertiesConfig;
 import net.robinfriedli.aiode.filebroker.FilebrokerPostBulkLoadingService;
+import org.apache.commons.lang3.tuple.Pair;
 import se.michaelthelin.spotify.SpotifyApi;
 
-import static net.robinfriedli.aiode.audio.spotify.SpotifyTrackBulkLoadingService.*;
-import static net.robinfriedli.aiode.audio.spotify.SpotifyTrackKind.*;
+import java.io.Serializable;
+import java.util.*;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import static net.robinfriedli.aiode.audio.spotify.SpotifyTrackBulkLoadingService.createItem;
+import static net.robinfriedli.aiode.audio.spotify.SpotifyTrackKind.EPISODE;
+import static net.robinfriedli.aiode.audio.spotify.SpotifyTrackKind.TRACK;
 
 @Entity
 @Table(name = "playlist", indexes = {
@@ -186,7 +175,7 @@ public class Playlist implements Serializable, SanitizedEntity {
                 int finalI = i;
                 service.add(createItem(id, EPISODE), track -> itemsWithIndex.add(Pair.of(track, finalI)));
             } else if (item instanceof Video video) {
-                YouTubeVideo youtubeVideo = video.asYouTubeVideo();
+                YouTubeVideoImpl youtubeVideo = video.asYouTubeVideo();
                 itemsWithIndex.add(Pair.of(youtubeVideo, i));
                 String spotifyId = video.getRedirectedSpotifyId();
                 if (!Strings.isNullOrEmpty(spotifyId)) {

@@ -1,24 +1,21 @@
 package net.robinfriedli.aiode.audio.spotify;
 
-import java.util.concurrent.TimeUnit;
-
-import javax.annotation.Nullable;
-
 import net.dv8tion.jda.api.entities.User;
 import net.robinfriedli.aiode.audio.AbstractSoftCachedPlayable;
 import net.robinfriedli.aiode.audio.Playable;
-import net.robinfriedli.aiode.audio.youtube.HollowYouTubeVideo;
-import net.robinfriedli.aiode.audio.youtube.YouTubeService;
 import net.robinfriedli.aiode.entities.Episode;
 import net.robinfriedli.aiode.entities.Playlist;
 import net.robinfriedli.aiode.entities.PlaylistItem;
 import net.robinfriedli.aiode.entities.Song;
 import org.hibernate.Session;
 
+import javax.annotation.Nullable;
+import java.util.concurrent.TimeUnit;
+
 /**
  * Playable wrapper for tracks are played directly from Spotify. Currently this is only possible if you play the preview
- * mp3 provided by Spotify using the $preview argument. Normally Spotify tracks are wrapped by {@link HollowYouTubeVideo}
- * and, usually asynchronously, redirected to YouTube, see {@link YouTubeService#redirectSpotify(HollowYouTubeVideo)}
+ * mp3 provided by Spotify using the $preview argument. Normally Spotify tracks are wrapped by {@link SpotifyTrackRedirect}
+ * and redirected to filebroker, YouTube or SoundCloud.
  */
 public class PlayableTrackWrapper extends AbstractSoftCachedPlayable implements Playable {
 

@@ -1,25 +1,18 @@
 package net.robinfriedli.aiode.entities;
 
-import java.io.Serializable;
-import java.time.LocalDate;
-import java.util.Optional;
-
 import com.google.common.base.Strings;
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.ForeignKey;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.ManyToOne;
-import jakarta.persistence.Table;
+import jakarta.persistence.*;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Root;
 import net.robinfriedli.aiode.audio.spotify.SpotifyTrackKind;
 import org.hibernate.FlushMode;
 import org.hibernate.Session;
+import org.hibernate.annotations.DynamicUpdate;
+
+import java.io.Serializable;
+import java.time.LocalDate;
+import java.util.Optional;
 
 /**
  * Table that maps the resulting YouTube video to the original Spotify track when redirecting a Spotify track so that when
@@ -27,6 +20,7 @@ import org.hibernate.Session;
  * redirection process and saves YouTube API quota
  */
 @Entity
+@DynamicUpdate
 @Table(name = "spotify_redirect_index")
 public class SpotifyRedirectIndex implements Serializable {
 

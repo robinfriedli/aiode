@@ -1,51 +1,19 @@
 package net.robinfriedli.aiode.audio.youtube;
 
-import java.util.concurrent.CancellationException;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-
-import javax.annotation.Nullable;
-
-import net.robinfriedli.aiode.Aiode;
-import net.robinfriedli.aiode.audio.AbstractSoftCachedPlayable;
-import net.robinfriedli.aiode.audio.Playable;
-import net.robinfriedli.aiode.audio.spotify.SpotifyRedirectService;
-import net.robinfriedli.aiode.audio.spotify.SpotifyTrack;
-import net.robinfriedli.aiode.concurrent.EagerFetchQueue;
 import net.robinfriedli.aiode.exceptions.UnavailableResourceException;
-import net.robinfriedli.aiode.function.CheckedConsumer;
-import net.robinfriedli.aiode.persist.StaticSessionProvider;
-import org.hibernate.Session;
+
+import java.util.concurrent.*;
 
 /**
- * YouTube video when the data has not been loaded yet. This is used for YouTube playlist elements or Spotify tracks that
- * need to be redirected.
+ * Placeholder for an unloaded YouTube playlist item.
  */
-public class HollowYouTubeVideo extends AbstractSoftCachedPlayable implements YouTubeVideo {
+public class HollowYouTubeVideo extends AbstractYouTubeVideo {
 
-    private final CompletableFuture<String> title;
-    private final CompletableFuture<String> id;
-    private final CompletableFuture<Long> duration;
-    private final YouTubeService youTubeService;
-    @Nullable
-    private SpotifyTrack redirectedSpotifyTrack;
-    private boolean canceled = false;
+    private final CompletableFuture<String> title = new CompletableFuture<>();
+    private final CompletableFuture<String> id = new CompletableFuture<>();
+    private final CompletableFuture<Long> duration = new CompletableFuture<>();
+    private volatile boolean canceled = false;
     private volatile boolean isHollow = true;
-
-    public HollowYouTubeVideo(YouTubeService youTubeService) {
-        this(youTubeService, null);
-    }
-
-    public HollowYouTubeVideo(YouTubeService youTubeService, @Nullable SpotifyTrack redirectedSpotifyTrack) {
-        this.title = new CompletableFuture<>();
-        this.id = new CompletableFuture<>();
-        this.duration = new CompletableFuture<>();
-        this.youTubeService = youTubeService;
-        this.redirectedSpotifyTrack = redirectedSpotifyTrack;
-    }
 
     @Override
     public String getDisplay() throws UnavailableResourceException {
@@ -97,17 +65,6 @@ public class HollowYouTubeVideo extends AbstractSoftCachedPlayable implements Yo
         return getNow(duration, alternativeValue);
     }
 
-    @Nullable
-    @Override
-    public SpotifyTrack getRedirectedSpotifyTrack() {
-        return redirectedSpotifyTrack;
-    }
-
-    @Override
-    public void setRedirectedSpotifyTrack(@Nullable SpotifyTrack track) {
-        redirectedSpotifyTrack = track;
-    }
-
     public void cancel() {
         canceled = true;
         title.cancel(false);
@@ -143,27 +100,19 @@ public class HollowYouTubeVideo extends AbstractSoftCachedPlayable implements Yo
     }
 
     @Override
-    public Playable fetch() {
-        // only supported for Spotify redirect as YouTube does not allow loading specific playlist items
-        if (isHollow() && redirectedSpotifyTrack != null) {
-            markLoading();
-            EagerFetchQueue.submitFetch(() -> StaticSessionProvider.consumeSession((CheckedConsumer<Session>) session -> {
-                SpotifyRedirectService spotifyRedirectService = new SpotifyRedirectService(Aiode.get().getFilebrokerApi(), session, youTubeService);
-                spotifyRedirectService.redirectTrackToYouTube(this);
-            }));
-        }
-        return this;
+    protected void whenVideoIdReady(Runnable action) {
+        id.whenComplete((videoId, error) -> {
+            if (error != null) {
+                completeFilebrokerRedirect(null);
+            } else {
+                action.run();
+            }
+        });
     }
 
     private <E> E getCompleted(CompletableFuture<E> future) throws UnavailableResourceException {
         try {
-            try {
-                return future.get(100, TimeUnit.MILLISECONDS);
-            } catch (TimeoutException e) {
-                fetch();
-
-                return future.get(3, TimeUnit.MINUTES);
-            }
+            return future.get(3, TimeUnit.MINUTES);
         } catch (InterruptedException | ExecutionException e) {
             throw new RuntimeException(e);
         } catch (TimeoutException e) {

@@ -12,7 +12,6 @@
       <xs:element name="feature" type="feature"/>
     </xs:sequence>
     <xs:attribute name="version" type="xs:string"/>
-    <xs:attribute name="launched" type="xs:boolean"/>
     <xs:attribute name="silent" type="xs:boolean" default="false"/>
   </xs:complexType>
   <xs:complexType name="feature">

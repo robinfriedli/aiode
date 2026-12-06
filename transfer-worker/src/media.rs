@@ -1,0 +1,175 @@
+use crate::config::Config;
+use anyhow::{Context, Result, ensure};
+use serde_json::Value;
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
+use tokio::{fs, process::Command, time};
+
+#[derive(Default)]
+pub struct Metadata {
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub genre: Option<String>,
+    pub cover: bool,
+}
+
+pub async fn probe(config: &Config, path: &Path) -> Result<Metadata> {
+    let output = time::timeout(
+        std::time::Duration::from_secs(60),
+        Command::new(&config.ffprobe)
+            .kill_on_drop(true)
+            .args([
+                "-v",
+                "error",
+                "-show_format",
+                "-show_streams",
+                "-of",
+                "json",
+            ])
+            .arg(path)
+            .output(),
+    )
+    .await
+    .context("ffprobe timed out")??;
+    ensure!(
+        output.status.success(),
+        "ffprobe failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let document: Value = serde_json::from_slice(&output.stdout)?;
+    let streams = document["streams"]
+        .as_array()
+        .context("Missing ffprobe streams")?;
+    ensure!(
+        streams.iter().any(|stream| stream["codec_type"] == "audio"),
+        "Downloaded file has no audio stream"
+    );
+    let cover = streams
+        .iter()
+        .any(|stream| stream["disposition"]["attached_pic"].as_i64() == Some(1));
+    let tag = |name: &str| -> Option<String> {
+        // MP4/ID3/Vorbis use different capitalization for the same field.
+        let candidates = std::iter::once(&document["format"]["tags"]).chain(
+            streams
+                .iter()
+                .filter(|stream| stream["codec_type"] == "audio")
+                .map(|stream| &stream["tags"]),
+        );
+        for candidate in candidates {
+            if let Some(tags) = candidate.as_object()
+                && let Some(value) = tags
+                    .iter()
+                    .find(|(key, _)| key.eq_ignore_ascii_case(name))
+                    .and_then(|(_, value)| value.as_str())
+                && !value.trim().is_empty()
+            {
+                return Some(value.trim().to_owned());
+            }
+        }
+        None
+    };
+    Ok(Metadata {
+        title: tag("title"),
+        artist: tag("artist"),
+        album: tag("album"),
+        genre: tag("genre"),
+        cover,
+    })
+}
+
+pub async fn download_youtube(config: &Config, task_dir: &Path, url: &str) -> Result<PathBuf> {
+    fs::create_dir_all(task_dir).await?;
+    let root = fs::canonicalize(task_dir).await?;
+    let marker = root.join("completed-path.txt");
+    // Keep the finished download on upload/DB failure so a retry can reuse exactly
+    // the same bytes (including embedded metadata), also enabling upload dedup.
+    if let Ok(path) = fs::read_to_string(&marker).await
+        && let Ok(path) = validate_output(&root, path.trim()).await
+    {
+        return Ok(path);
+    }
+    let output = time::timeout(
+        config.download_timeout,
+        Command::new(&config.yt_dlp)
+            .kill_on_drop(true)
+            .args([
+                "--ignore-config",
+                "--no-playlist",
+                "-t",
+                "aac",
+                "--audio-format",
+                "m4a",
+                "--embed-metadata",
+                "--embed-thumbnail",
+                "--no-progress",
+                "--no-simulate",
+                "--print",
+                "after_move:filepath",
+                "-o",
+            ])
+            .arg(root.join("%(id)s.%(ext)s"))
+            .arg("--")
+            .arg(url)
+            .output(),
+    )
+    .await
+    .context("yt-dlp timed out")??;
+    ensure!(
+        output.status.success(),
+        "yt-dlp failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let output_path = String::from_utf8(output.stdout)?;
+    let path = validate_output(
+        &root,
+        output_path
+            .lines()
+            .last()
+            .context("yt-dlp did not report its final path")?,
+    )
+    .await?;
+    let marker_tmp = root.join("completed-path.tmp");
+    fs::write(&marker_tmp, path.to_str().context("Non-UTF-8 output path")?).await?;
+    fs::rename(marker_tmp, marker).await?;
+    Ok(path)
+}
+
+async fn validate_output(root: &Path, output: &str) -> Result<PathBuf> {
+    let path = fs::canonicalize(output).await?;
+    ensure!(
+        path.starts_with(root) && fs::metadata(&path).await?.is_file(),
+        "Invalid yt-dlp output path"
+    );
+    Ok(path)
+}
+
+pub fn split_tags(value: Option<&str>, separator: &str) -> Vec<String> {
+    let mut seen = HashSet::new();
+    value
+        .into_iter()
+        .flat_map(|value| {
+            value.split(if separator.trim() == ";" {
+                ";"
+            } else {
+                separator
+            })
+        })
+        .map(|name| name.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|name| !name.is_empty() && name.len() <= 50 && seen.insert(name.to_lowercase()))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn preserves_artist_names_and_splits_semicolons() {
+        assert_eq!(
+            split_tags(Some("AC/DC; Earth, Wind & Fire; AC/DC"), "; "),
+            ["AC/DC", "Earth, Wind & Fire"]
+        );
+    }
+}

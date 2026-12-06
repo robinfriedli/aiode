@@ -1,45 +1,11 @@
 package net.robinfriedli.aiode.scripting;
 
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.HashSet;
-import java.util.LinkedList;
-import java.util.List;
-import java.util.Set;
-
 import com.google.common.collect.Lists;
 import groovy.lang.Closure;
 import net.robinfriedli.aiode.Aiode;
-import org.codehaus.groovy.ast.ClassCodeExpressionTransformer;
-import org.codehaus.groovy.ast.ClassHelper;
-import org.codehaus.groovy.ast.ClassNode;
-import org.codehaus.groovy.ast.CodeVisitorSupport;
-import org.codehaus.groovy.ast.ConstructorNode;
-import org.codehaus.groovy.ast.MethodNode;
-import org.codehaus.groovy.ast.Parameter;
-import org.codehaus.groovy.ast.Variable;
-import org.codehaus.groovy.ast.VariableScope;
-import org.codehaus.groovy.ast.expr.ArgumentListExpression;
-import org.codehaus.groovy.ast.expr.BinaryExpression;
-import org.codehaus.groovy.ast.expr.BooleanExpression;
-import org.codehaus.groovy.ast.expr.ClassExpression;
-import org.codehaus.groovy.ast.expr.ClosureExpression;
-import org.codehaus.groovy.ast.expr.ClosureListExpression;
-import org.codehaus.groovy.ast.expr.ConstantExpression;
-import org.codehaus.groovy.ast.expr.ConstructorCallExpression;
-import org.codehaus.groovy.ast.expr.DeclarationExpression;
-import org.codehaus.groovy.ast.expr.Expression;
-import org.codehaus.groovy.ast.expr.MethodCall;
-import org.codehaus.groovy.ast.expr.MethodCallExpression;
-import org.codehaus.groovy.ast.expr.MethodPointerExpression;
-import org.codehaus.groovy.ast.expr.NotExpression;
-import org.codehaus.groovy.ast.expr.StaticMethodCallExpression;
-import org.codehaus.groovy.ast.expr.VariableExpression;
-import org.codehaus.groovy.ast.stmt.BlockStatement;
-import org.codehaus.groovy.ast.stmt.ExpressionStatement;
-import org.codehaus.groovy.ast.stmt.IfStatement;
-import org.codehaus.groovy.ast.stmt.Statement;
-import org.codehaus.groovy.ast.stmt.ThrowStatement;
+import org.codehaus.groovy.ast.*;
+import org.codehaus.groovy.ast.expr.*;
+import org.codehaus.groovy.ast.stmt.*;
 import org.codehaus.groovy.classgen.GeneratorContext;
 import org.codehaus.groovy.classgen.VariableScopeVisitor;
 import org.codehaus.groovy.control.CompilationFailedException;
@@ -49,6 +15,8 @@ import org.codehaus.groovy.control.customizers.CompilationCustomizer;
 import org.codehaus.groovy.syntax.Token;
 import org.codehaus.groovy.transform.sc.transformers.CompareToNullExpression;
 import org.codehaus.groovy.transform.stc.StaticTypesMarker;
+
+import java.util.*;
 
 /**
  * Transforms method calls for which an invocation limit is set (either using the "maxMethodInvocations" attribute
@@ -166,8 +134,7 @@ public class GroovyCompilationCustomizer extends CompilationCustomizer {
         }
 
         private Expression doTransform(Expression exp) {
-            if (exp instanceof MethodCallExpression) {
-                MethodCallExpression methodCallExpression = (MethodCallExpression) exp;
+            if (exp instanceof MethodCallExpression methodCallExpression) {
                 MethodNode methodTarget = methodCallExpression.getMethodTarget();
 
                 if (methodTarget == null) {
@@ -177,29 +144,16 @@ public class GroovyCompilationCustomizer extends CompilationCustomizer {
                 return transformMethodCall(methodCallExpression, methodTarget.getDeclaringClass());
             } else if (exp instanceof ClosureExpression) {
                 visitClosureExpression((ClosureExpression) exp);
-            } else if (exp instanceof ConstructorCallExpression) {
-                ConstructorCallExpression constructorCallExpression = (ConstructorCallExpression) exp;
+            } else if (exp instanceof ConstructorCallExpression constructorCallExpression) {
                 if (!constructorCallExpression.isSpecialCall()) {
                     return transformMethodCall(constructorCallExpression, constructorCallExpression.getType());
                 }
-            } else if (exp instanceof BinaryExpression) {
-                BinaryExpression binaryExpression = (BinaryExpression) exp;
-                Expression prevLeftExpression = binaryExpression.getLeftExpression();
-                Expression newLeftExpression = transform(prevLeftExpression);
-                binaryExpression.setLeftExpression(newLeftExpression);
-                Expression prevRightExpression = binaryExpression.getRightExpression();
-                Expression newRightExpression = transform(prevRightExpression);
-                binaryExpression.setRightExpression(newRightExpression);
-
-                if (exp instanceof CompareToNullExpression) {
-                    CompareToNullExpression compareToNullExpression = (CompareToNullExpression) exp;
-                    Expression objectExpression = compareToNullExpression.getObjectExpression();
-                    if (objectExpression == prevLeftExpression) {
-                        return new CompareToNullExpression(newLeftExpression, "==".equals(compareToNullExpression.getOperation().getText()));
-                    } else if (objectExpression == prevRightExpression) {
-                        return new CompareToNullExpression(newRightExpression, "==".equals(compareToNullExpression.getOperation().getText()));
-                    }
-                }
+            } else if (exp instanceof CompareToNullExpression) {
+                return exp.transformExpression(this);
+            } else if (exp instanceof BinaryExpression binaryExpression) {
+                binaryExpression.setLeftExpression(transform(binaryExpression.getLeftExpression()));
+                binaryExpression.setRightExpression(transform(binaryExpression.getRightExpression()));
+                return binaryExpression;
             }
             return super.transform(exp);
         }
@@ -334,26 +288,26 @@ public class GroovyCompilationCustomizer extends CompilationCustomizer {
 
         /**
          * Transforms
-         *
+         * <p>
          * String foo() {
-         *     return 'exit';
+         * return 'exit';
          * }
          * java.util.Arrays.stream([1] as Integer[]).forEach(System.&(foo()))
-         *
-         *
+         * <p>
+         * <p>
          * to
-         *
+         * <p>
          * String foo() {
-         *    return 'exit';
+         * return 'exit';
          * }
          * java.util.Arrays.stream([1] as Integer[]).forEach({
-         *     def __botify_methodName__ = foo()
-         *     if (!(__botify_methodName__ instanceof String)) {
-         *         throw new SecurityException('Method name expression of method pointer does not evaluate to string')
-         *     }
-         *     GroovyCompilationCustomizer$RuntimeInvocationCountChecker.checkMethodCall(System.class, __botify_methodName__)
-         *     def __botify_methodPointer__ = System&.__botify_methodName__
-         *     __botify_methodPointer__.call(it)
+         * def __botify_methodName__ = foo()
+         * if (!(__botify_methodName__ instanceof String)) {
+         * throw new SecurityException('Method name expression of method pointer does not evaluate to string')
+         * }
+         * GroovyCompilationCustomizer$RuntimeInvocationCountChecker.checkMethodCall(System.class, __botify_methodName__)
+         * def __botify_methodPointer__ = System&.__botify_methodName__
+         * __botify_methodPointer__.call(it)
          * })
          *
          * @param expression

@@ -15,16 +15,20 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.future.future
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.datetime.Clock
-import kotlinx.datetime.Instant
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import net.robinfriedli.aiode.exceptions.RateLimitException
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.time.Duration
+import java.util.*
 import java.util.concurrent.CompletableFuture
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 class FilebrokerApi(
     val baseUrl: String = BASE_URL,
@@ -91,22 +95,57 @@ class FilebrokerApi(
 
     @Serializable
     class User(
+        val pk: Long,
         val user_name: String,
         val email: String? = null,
-        val avatar_url: String? = null,
-        val creation_timestamp: String
+        val creation_timestamp: String,
+        val display_name: String? = null,
+        val is_admin: Boolean,
+        val is_banned: Boolean,
+        val avatar_object_key: String? = null,
+        val email_confirmed: Boolean? = null,
+        val jwt_version: Int? = null,
+        val password_fail_count: Int? = null,
     )
 
     @Serializable
-    class LoginRequest(val user_name: String, val password: String)
+    class LoginRequest @JvmOverloads constructor(
+        val user_name: String,
+        val password: String,
+        val captcha_token: String? = null,
+    )
 
     @Serializable
     class LoginResponse(
         val token: String,
         val refresh_token: String,
-        val expiration_secs: Int,
-        val user: User
+        val expiration_secs: Long,
+        val user: User,
+        val preferences: UserPreferences? = null,
     )
+
+    @Serializable
+    class UserPreferences(
+        val fk_user: Long,
+        val advanced_query_mode: Boolean,
+        val auto_play_audio: Boolean,
+        val auto_play_video: Boolean,
+        val auto_play_audio_in_collection: Boolean,
+        val auto_play_video_in_collection: Boolean,
+        val default_access_filter: AccessFilter,
+    )
+
+    @Serializable
+    enum class AccessFilter {
+        @SerialName("all")
+        ALL,
+
+        @SerialName("shared")
+        SHARED,
+
+        @SerialName("own")
+        OWN,
+    }
 
     @Serializable
     class Post(
@@ -115,6 +154,7 @@ class FilebrokerApi(
         val source_url: String? = null,
         val title: String? = null,
         val creation_timestamp: String,
+        val edit_timestamp: String,
         val create_user: User,
         val score: Int,
         val s3_object: S3Object,
@@ -122,6 +162,7 @@ class FilebrokerApi(
         val thumbnail_url: String? = null,
         val thumbnail_object_key: String? = null,
         val is_public: Boolean,
+        val public_edit: Boolean,
         val description: String?
     ) {
         constructor(postDetailed: PostDetailed) : this(
@@ -130,6 +171,7 @@ class FilebrokerApi(
             postDetailed.source_url,
             postDetailed.title,
             postDetailed.creation_timestamp,
+            postDetailed.edit_timestamp,
             postDetailed.create_user,
             postDetailed.score,
             postDetailed.s3_object,
@@ -137,6 +179,7 @@ class FilebrokerApi(
             postDetailed.thumbnail_url,
             postDetailed.s3_object.thumbnail_object_key,
             postDetailed.is_public,
+            postDetailed.public_edit,
             postDetailed.description,
         )
     }
@@ -144,22 +187,26 @@ class FilebrokerApi(
     @Serializable
     class PostCollection(
         val pk: Long,
-        val title: String? = null,
+        val title: String,
         val creation_timestamp: String,
+        val edit_timestamp: String,
         val create_user: User,
         val poster_object: S3Object? = null,
         val thumbnail_object_key: String? = null,
         val is_public: Boolean,
+        val public_edit: Boolean,
         val description: String?
     ) {
         constructor(postCollectionDetailed: PostCollectionDetailed) : this(
             postCollectionDetailed.pk,
             postCollectionDetailed.title,
             postCollectionDetailed.creation_timestamp,
+            postCollectionDetailed.edit_timestamp,
             postCollectionDetailed.create_user,
             postCollectionDetailed.poster_object,
             postCollectionDetailed.poster_object?.thumbnail_object_key,
             postCollectionDetailed.is_public,
+            postCollectionDetailed.public_edit,
             postCollectionDetailed.description,
         )
     }
@@ -167,10 +214,13 @@ class FilebrokerApi(
     @Serializable
     class PostCollectionDetailed(
         val pk: Long,
-        val title: String? = null,
+        val title: String,
         val create_user: User,
+        val edit_user: User,
         val creation_timestamp: String,
+        val edit_timestamp: String,
         val is_public: Boolean,
+        val public_edit: Boolean,
         val poster_object: S3Object? = null,
         val poster_object_key: String? = null,
         val description: String? = null,
@@ -197,6 +247,7 @@ class FilebrokerApi(
         val posts: List<Post>? = null,
         val collections: List<PostCollection>? = null,
         val collection_items: List<PostCollectionItem>? = null,
+        val user_groups: List<UserGroupQueryObject>? = null,
     )
 
     @Serializable
@@ -206,7 +257,9 @@ class FilebrokerApi(
         val source_url: String? = null,
         val title: String? = null,
         val creation_timestamp: String,
+        val edit_timestamp: String,
         val create_user: User,
+        val edit_user: User,
         val score: Int,
         val s3_object: S3Object,
         val s3_object_metadata: S3ObjectMetadata,
@@ -214,11 +267,23 @@ class FilebrokerApi(
         val prev_post: PostWindowObject? = null,
         val next_post: PostWindowObject? = null,
         val is_public: Boolean,
+        val public_edit: Boolean,
         val description: String? = null,
         val is_editable: Boolean,
         val is_deletable: Boolean,
         val tags: List<TagUsage>,
-        val group_access: List<PostGroupAccessDetailed>
+        val group_access: List<PostGroupAccessDetailed>,
+        val s3_object_presigned_url: String? = null,
+        val post_collection_item: PostCollectionItemInformation? = null,
+    )
+
+    @Serializable
+    class PostCollectionItemInformation(
+        val post_collection: PostCollection,
+        val added_by: User,
+        val creation_timestamp: String,
+        val pk: Long,
+        val ordinal: Int,
     )
 
     @Serializable
@@ -233,8 +298,8 @@ class FilebrokerApi(
         val sha256_hash: String? = null,
         val size_bytes: Long,
         val mime_type: String,
-        val fk_broker: Int,
-        val fk_uploader: Int,
+        val fk_broker: Long,
+        val fk_uploader: Long,
         val thumbnail_object_key: String? = null,
         val creation_timestamp: String,
         val filename: String? = null,
@@ -244,8 +309,21 @@ class FilebrokerApi(
         val thumbnail_locked_at: String? = null,
         val hls_fail_count: Int? = null,
         val thumbnail_fail_count: Int? = null,
-        val thumbnail_disabled: Boolean? = null,
+        val thumbnail_disabled: Boolean,
+        val metadata_locked_at: String? = null,
+        val metadata_fail_count: Int? = null,
+        val derived_from: String? = null,
+        val object_type: ObjectType? = null,
     )
+
+    @Serializable
+    enum class ObjectType {
+        Original,
+        Thumbnail,
+        HlsPlaylist,
+        HlsSegment,
+        Avatar,
+    }
 
     @Serializable
     class S3ObjectMetadata(
@@ -283,6 +361,7 @@ class FilebrokerApi(
         val loaded: Boolean,
         val track_count: Int? = null,
         val disc_count: Int? = null,
+        val raw: JsonElement,
     )
 
     @Serializable
@@ -295,14 +374,23 @@ class FilebrokerApi(
     class Tag(
         val pk: Long,
         val tag_name: String,
-        val creation_timestamp: String
+        val creation_timestamp: String,
+        val fk_create_user: Long,
+        val edit_timestamp: String,
+        val fk_edit_user: Long,
+        val tag_category: String? = null,
+        val auto_match_condition_post: String? = null,
+        val auto_match_condition_collection: String? = null,
+        val matching_post_count: Long,
+        val matching_post_collection_count: Long,
+        val matching_user_group_count: Long,
     )
 
     @Serializable
     class PostGroupAccessDetailed(
         val fk_post: Long,
         val write: Boolean,
-        val fk_granted_by: Int,
+        val fk_granted_by: Long,
         val creation_timestamp: String,
         val granted_group: UserGroup
     )
@@ -321,19 +409,58 @@ class FilebrokerApi(
         val pk: Long,
         val name: String,
         val is_public: Boolean,
-        val fk_owner: Int,
-        val creation_timestamp: String
+        val fk_owner: Long,
+        val creation_timestamp: String,
+        val description: String? = null,
+        val allow_member_invite: Boolean,
+        val avatar_object_key: String? = null,
+        val fk_create_user: Long,
+        val edit_timestamp: String,
+        val fk_edit_user: Long,
     )
+
+    @Serializable
+    class UserGroupQueryObject(
+        val pk: Long,
+        val name: String,
+        val is_public: Boolean,
+        val owner: User,
+        val creation_timestamp: String,
+        val description: String? = null,
+        val allow_member_invite: Boolean,
+        val avatar_object_key: String? = null,
+        val edit_timestamp: String,
+    )
+
+    data class QueryOptions(
+        val constriction: String? = null,
+        val accessFilter: AccessFilter? = null,
+        val shuffle: Boolean? = null,
+        val writableOnly: Boolean? = null,
+        val includeWindow: Boolean? = null,
+    )
+
+    private fun HttpRequestBuilder.applyQueryOptions(options: QueryOptions) {
+        parameter("constriction", options.constriction)
+        parameter(
+            "access_filter",
+            options.accessFilter?.name?.lowercase(Locale.ROOT)
+        )
+        parameter("shuffle", options.shuffle)
+        parameter("writable_only", options.writableOnly)
+        parameter("include_window", options.includeWindow)
+    }
 
     private suspend fun rateLimitDelay(rateLimiter: RateLimiter) {
         val delay = rateLimiter.reservePermission()
 
-        if (delay == 0L) {
-            return
-        } else if (delay > 0) {
-            delay(delay)
-        } else {
-            throw RateLimitException(false, "Rate limit exceeded for " + rateLimiter.name)
+        if (delay > 0) {
+            delay(delay.nanoseconds)
+        } else if (delay < 0) {
+            throw RateLimitException(
+                false,
+                "Rate limit exceeded for " + rateLimiter.name
+            )
         }
     }
 
@@ -429,49 +556,93 @@ class FilebrokerApi(
         }
     }
 
+    @JvmOverloads
     fun searchPostsAsync(
         query: String? = null,
         page: Long? = null,
-        limit: Int? = null
+        limit: Int? = null,
+        options: QueryOptions = QueryOptions()
     ): CompletableFuture<SearchResult> =
-        GlobalScope.future { searchPosts(query, page, limit) }
+        GlobalScope.future { searchPosts(query, page, limit, options) }
 
     @Throws(Exception::class)
-    suspend fun searchPosts(query: String? = null, page: Long? = null, limit: Int? = null): SearchResult {
-        return search("post", query, page, limit)
+    suspend fun searchPosts(
+        query: String? = null,
+        page: Long? = null,
+        limit: Int? = null,
+        options: QueryOptions = QueryOptions()
+    ): SearchResult {
+        return search("post", query, page, limit, options)
     }
 
+    @JvmOverloads
     fun searchPostCollectionsAsync(
         query: String? = null,
         page: Long? = null,
-        limit: Int? = null
+        limit: Int? = null,
+        options: QueryOptions = QueryOptions()
     ): CompletableFuture<SearchResult> =
-        GlobalScope.future { searchPostCollections(query, page, limit) }
+        GlobalScope.future { searchPostCollections(query, page, limit, options) }
 
     @Throws(Exception::class)
-    suspend fun searchPostCollections(query: String? = null, page: Long? = null, limit: Int? = null): SearchResult {
-        return search("collection", query, page, limit)
+    suspend fun searchPostCollections(
+        query: String? = null,
+        page: Long? = null,
+        limit: Int? = null,
+        options: QueryOptions = QueryOptions()
+    ): SearchResult {
+        return search("collection", query, page, limit, options)
     }
 
+    @JvmOverloads
     fun searchPostCollectionItemsAsync(
         collectionPk: Long,
         query: String? = null,
         page: Long? = null,
-        limit: Int? = null
+        limit: Int? = null,
+        options: QueryOptions = QueryOptions()
     ): CompletableFuture<SearchResult> =
-        GlobalScope.future { searchPostCollectionItems(collectionPk, query, page, limit) }
+        GlobalScope.future {
+            searchPostCollectionItems(collectionPk, query, page, limit, options)
+        }
 
     @Throws(Exception::class)
     suspend fun searchPostCollectionItems(
         collectionPk: Long,
         query: String? = null,
         page: Long? = null,
-        limit: Int? = null
+        limit: Int? = null,
+        options: QueryOptions = QueryOptions()
     ): SearchResult {
-        return search("collection/$collectionPk", query, page, limit)
+        return search("collection/$collectionPk", query, page, limit, options)
     }
 
-    suspend fun search(scope: String, query: String? = null, page: Long? = null, limit: Int? = null): SearchResult {
+    @JvmOverloads
+    fun searchUserGroupsAsync(
+        query: String? = null,
+        page: Long? = null,
+        limit: Int? = null,
+        options: QueryOptions = QueryOptions()
+    ): CompletableFuture<SearchResult> =
+        GlobalScope.future { searchUserGroups(query, page, limit, options) }
+
+    @Throws(Exception::class)
+    suspend fun searchUserGroups(
+        query: String? = null,
+        page: Long? = null,
+        limit: Int? = null,
+        options: QueryOptions = QueryOptions()
+    ): SearchResult {
+        return search("user_group", query, page, limit, options)
+    }
+
+    suspend fun search(
+        scope: String,
+        query: String? = null,
+        page: Long? = null,
+        limit: Int? = null,
+        options: QueryOptions = QueryOptions()
+    ): SearchResult {
         val currentLogin = getCurrentLogin()
         rateLimitDelay(searchRateLimiter)
         val response = http.get(baseUrl + "search/" + scope) {
@@ -484,6 +655,9 @@ class FilebrokerApi(
             if (limit != null) {
                 parameter("limit", limit)
             }
+
+            applyQueryOptions(options)
+
             if (currentLogin != null) {
                 header("Authorization", "Bearer " + currentLogin.token)
             }
@@ -496,11 +670,24 @@ class FilebrokerApi(
         }
     }
 
-    fun getPostAsync(key: Long, query: String? = null, page: Long? = null): CompletableFuture<PostDetailed> =
-        GlobalScope.future { getPost(key, query, page) }
+    @JvmOverloads
+    fun getPostAsync(
+        key: Long,
+        query: String? = null,
+        page: Long? = null,
+        limit: Int? = null,
+        options: QueryOptions = QueryOptions()
+    ): CompletableFuture<PostDetailed> =
+        GlobalScope.future { getPost(key, query, page, limit, options) }
 
     @Throws(Exception::class)
-    suspend fun getPost(key: Long, query: String? = null, page: Long? = null): PostDetailed {
+    suspend fun getPost(
+        key: Long,
+        query: String? = null,
+        page: Long? = null,
+        limit: Int? = null,
+        options: QueryOptions = QueryOptions()
+    ): PostDetailed {
         val currentLogin = getCurrentLogin()
         rateLimitDelay(rateLimiter)
         val response = http.get(baseUrl + "get-post/" + key) {
@@ -510,6 +697,12 @@ class FilebrokerApi(
             if (page != null) {
                 parameter("page", page)
             }
+            if (limit != null) {
+                parameter("limit", limit)
+            }
+
+            applyQueryOptions(options)
+
             if (currentLogin != null) {
                 header("Authorization", "Bearer " + currentLogin.token)
             }
@@ -522,30 +715,43 @@ class FilebrokerApi(
         }
     }
 
+    @JvmOverloads
     fun getPostCollectionItemAsync(
         collectionKey: Long,
-        postKey: Long,
+        itemKey: Long,
         query: String? = null,
-        page: Long? = null
+        page: Long? = null,
+        limit: Int? = null,
+        options: QueryOptions = QueryOptions()
     ): CompletableFuture<PostDetailed> =
-        GlobalScope.future { getPostCollectionItem(collectionKey, postKey, query, page) }
+        GlobalScope.future {
+            getPostCollectionItem(collectionKey, itemKey, query, page, limit, options)
+        }
 
     @Throws(Exception::class)
     suspend fun getPostCollectionItem(
         collectionKey: Long,
-        postKey: Long,
+        itemKey: Long,
         query: String? = null,
-        page: Long? = null
+        page: Long? = null,
+        limit: Int? = null,
+        options: QueryOptions = QueryOptions()
     ): PostDetailed {
         val currentLogin = getCurrentLogin()
         rateLimitDelay(rateLimiter)
-        val response = http.get(baseUrl + "get-post/" + collectionKey + "/" + postKey) {
+        val response = http.get(baseUrl + "get-post/" + collectionKey + "/" + itemKey) {
             if (query != null) {
                 parameter("query", query)
             }
             if (page != null) {
                 parameter("page", page)
             }
+            if (limit != null) {
+                parameter("limit", limit)
+            }
+
+            applyQueryOptions(options)
+
             if (currentLogin != null) {
                 header("Authorization", "Bearer " + currentLogin.token)
             }

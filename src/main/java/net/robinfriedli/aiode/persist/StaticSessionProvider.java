@@ -1,8 +1,5 @@
 package net.robinfriedli.aiode.persist;
 
-import java.util.function.Consumer;
-import java.util.function.Function;
-
 import net.robinfriedli.aiode.boot.configurations.HibernateComponent;
 import net.robinfriedli.aiode.command.CommandContext;
 import net.robinfriedli.aiode.concurrent.ExecutionContext;
@@ -10,6 +7,9 @@ import net.robinfriedli.aiode.function.HibernateInvoker;
 import net.robinfriedli.aiode.persist.interceptors.InterceptorChain;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
+
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * Utility class to statically provide a hibernate session or run a code snippet with a hibernate session based on the
@@ -22,7 +22,7 @@ public class StaticSessionProvider {
 
     public static Session provide() {
         SessionFactory sessionFactory = getSessionFactory();
-        return ExecutionContext.Current.optional().map(ExecutionContext::getSession).orElse(sessionFactory.getCurrentSession());
+        return ExecutionContext.Current.optional().map(ExecutionContext::getSession).orElseGet(sessionFactory::getCurrentSession);
     }
 
     public static SessionFactory getSessionFactory() {

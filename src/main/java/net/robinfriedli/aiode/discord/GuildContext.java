@@ -58,9 +58,7 @@ public class GuildContext {
     }
 
     public GuildSpecification getSpecification(Session session) {
-        GuildSpecification guildSpecification = session.getReference(GuildSpecification.class, specificationPk);
-        session.refresh(guildSpecification);
-        return guildSpecification;
+        return session.find(GuildSpecification.class, specificationPk);
     }
 
     public GuildSpecification getSpecification() {

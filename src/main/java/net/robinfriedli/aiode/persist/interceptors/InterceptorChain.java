@@ -1,22 +1,19 @@
 package net.robinfriedli.aiode.persist.interceptors;
 
-import java.io.Serializable;
+import net.robinfriedli.aiode.util.InjectorService;
+import org.hibernate.Interceptor;
+import org.hibernate.Transaction;
+import org.hibernate.type.Type;
+
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.util.Arrays;
 import java.util.Iterator;
 
-import net.robinfriedli.aiode.util.InjectorService;
-import org.hibernate.CallbackException;
-import org.hibernate.EmptyInterceptor;
-import org.hibernate.Interceptor;
-import org.hibernate.Transaction;
-import org.hibernate.type.Type;
-
 /**
  * Used to create a chain of hibernate interceptors
  */
-public class InterceptorChain extends EmptyInterceptor {
+public class InterceptorChain implements Interceptor {
 
     public static final ThreadLocal<Boolean> INTERCEPTORS_MUTED = ThreadLocal.withInitial(() -> false);
 
@@ -76,56 +73,56 @@ public class InterceptorChain extends EmptyInterceptor {
     }
 
     @Override
-    public void onDelete(Object entity, Serializable id, Object[] state, String[] propertyNames, Type[] types) {
+    public void onRemove(Object entity, Object id, Object[] state, String[] propertyNames, Type[] types) {
         if (!INTERCEPTORS_MUTED.get()) {
-            first.onDelete(entity, id, state, propertyNames, types);
+            first.onRemove(entity, id, state, propertyNames, types);
         } else {
-            super.onDelete(entity, id, state, propertyNames, types);
+            Interceptor.super.onRemove(entity, id, state, propertyNames, types);
         }
     }
 
     @Override
-    public boolean onFlushDirty(Object entity, Serializable id, Object[] currentState, Object[] previousState, String[] propertyNames, Type[] types) {
+    public boolean onFlushDirty(Object entity, Object id, Object[] currentState, Object[] previousState, String[] propertyNames, Type[] types) {
         if (!INTERCEPTORS_MUTED.get()) {
             return first.onFlushDirty(entity, id, currentState, previousState, propertyNames, types);
         } else {
-            return super.onFlushDirty(entity, id, currentState, previousState, propertyNames, types);
+            return Interceptor.super.onFlushDirty(entity, id, currentState, previousState, propertyNames, types);
         }
     }
 
     @Override
-    public boolean onLoad(Object entity, Serializable id, Object[] state, String[] propertyNames, Type[] types) {
+    public boolean onLoad(Object entity, Object id, Object[] state, String[] propertyNames, Type[] types) {
         if (!INTERCEPTORS_MUTED.get()) {
             return first.onLoad(entity, id, state, propertyNames, types);
         } else {
-            return super.onLoad(entity, id, state, propertyNames, types);
+            return Interceptor.super.onLoad(entity, id, state, propertyNames, types);
         }
     }
 
     @Override
-    public boolean onSave(Object entity, Serializable id, Object[] state, String[] propertyNames, Type[] types) {
+    public boolean onPersist(Object entity, Object id, Object[] state, String[] propertyNames, Type[] types) {
         if (!INTERCEPTORS_MUTED.get()) {
-            return first.onSave(entity, id, state, propertyNames, types);
+            return first.onPersist(entity, id, state, propertyNames, types);
         } else {
-            return super.onSave(entity, id, state, propertyNames, types);
+            return Interceptor.super.onPersist(entity, id, state, propertyNames, types);
         }
     }
 
     @Override
-    public void postFlush(Iterator entities) {
+    public void postFlush(Iterator<Object> entities) {
         if (!INTERCEPTORS_MUTED.get()) {
             first.postFlush(entities);
         } else {
-            super.postFlush(entities);
+            Interceptor.super.postFlush(entities);
         }
     }
 
     @Override
-    public void preFlush(Iterator entities) {
+    public void preFlush(Iterator<Object> entities) {
         if (!INTERCEPTORS_MUTED.get()) {
             first.preFlush(entities);
         } else {
-            super.preFlush(entities);
+            Interceptor.super.preFlush(entities);
         }
     }
 
@@ -134,17 +131,16 @@ public class InterceptorChain extends EmptyInterceptor {
         if (!INTERCEPTORS_MUTED.get()) {
             return first.isTransient(entity);
         } else {
-            return super.isTransient(entity);
+            return Interceptor.super.isTransient(entity);
         }
     }
 
-    @Deprecated
     @Override
-    public int[] findDirty(Object entity, Serializable id, Object[] currentState, Object[] previousState, String[] propertyNames, Type[] types) {
+    public int[] findDirty(Object entity, Object id, Object[] currentState, Object[] previousState, String[] propertyNames, Type[] types) {
         if (!INTERCEPTORS_MUTED.get()) {
             return first.findDirty(entity, id, currentState, previousState, propertyNames, types);
         } else {
-            return super.findDirty(entity, id, currentState, previousState, propertyNames, types);
+            return Interceptor.super.findDirty(entity, id, currentState, previousState, propertyNames, types);
         }
     }
 
@@ -153,17 +149,16 @@ public class InterceptorChain extends EmptyInterceptor {
         if (!INTERCEPTORS_MUTED.get()) {
             return first.getEntityName(object);
         } else {
-            return super.getEntityName(object);
+            return Interceptor.super.getEntityName(object);
         }
     }
 
-    @Deprecated
     @Override
-    public Object getEntity(String entityName, Serializable id) {
+    public Object getEntity(String entityName, Object id) {
         if (!INTERCEPTORS_MUTED.get()) {
             return first.getEntity(entityName, id);
         } else {
-            return super.getEntity(entityName, id);
+            return Interceptor.super.getEntity(entityName, id);
         }
     }
 
@@ -172,7 +167,7 @@ public class InterceptorChain extends EmptyInterceptor {
         if (!INTERCEPTORS_MUTED.get()) {
             first.afterTransactionBegin(tx);
         } else {
-            super.afterTransactionBegin(tx);
+            Interceptor.super.afterTransactionBegin(tx);
         }
     }
 
@@ -181,7 +176,7 @@ public class InterceptorChain extends EmptyInterceptor {
         if (!INTERCEPTORS_MUTED.get()) {
             first.afterTransactionCompletion(tx);
         } else {
-            super.afterTransactionCompletion(tx);
+            Interceptor.super.afterTransactionCompletion(tx);
         }
     }
 
@@ -190,37 +185,34 @@ public class InterceptorChain extends EmptyInterceptor {
         if (!INTERCEPTORS_MUTED.get()) {
             first.beforeTransactionCompletion(tx);
         } else {
-            super.beforeTransactionCompletion(tx);
+            Interceptor.super.beforeTransactionCompletion(tx);
         }
     }
 
-    @Deprecated
     @Override
-    public void onCollectionRemove(Object collection, Serializable key) throws CallbackException {
+    public void onCollectionRemove(Object collection, Object key) {
         if (!INTERCEPTORS_MUTED.get()) {
             first.onCollectionRemove(collection, key);
         } else {
-            super.onCollectionRemove(collection, key);
+            Interceptor.super.onCollectionRemove(collection, key);
         }
     }
 
-    @Deprecated
     @Override
-    public void onCollectionRecreate(Object collection, Serializable key) throws CallbackException {
+    public void onCollectionRecreate(Object collection, Object key) {
         if (!INTERCEPTORS_MUTED.get()) {
             first.onCollectionRecreate(collection, key);
         } else {
-            super.onCollectionRecreate(collection, key);
+            Interceptor.super.onCollectionRecreate(collection, key);
         }
     }
 
-    @Deprecated
     @Override
-    public void onCollectionUpdate(Object collection, Serializable key) throws CallbackException {
+    public void onCollectionUpdate(Object collection, Object key) {
         if (!INTERCEPTORS_MUTED.get()) {
             first.onCollectionUpdate(collection, key);
         } else {
-            super.onCollectionUpdate(collection, key);
+            Interceptor.super.onCollectionUpdate(collection, key);
         }
     }
 

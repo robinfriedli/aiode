@@ -436,9 +436,12 @@ See application.properties -> spring.liquibase.contexts
   </changeSet>
   <changeSet id="delete_existing_spotify_redirect_index_modification_locks-sd23f/1.6.LTS" author="robinfriedli" context="initialvalue" runAlways="true">
     <preConditions onFail="MARK_RAN">
-      <not>
-        <sqlCheck expectedResult="0">select count(*) from spotify_redirect_index_modification_lock</sqlCheck>
-      </not>
+      <and>
+        <tableExists tableName="spotify_redirect_index_modification_lock"/>
+        <not>
+          <sqlCheck expectedResult="0">select count(*) from spotify_redirect_index_modification_lock</sqlCheck>
+        </not>
+      </and>
     </preConditions>
     <delete tableName="spotify_redirect_index_modification_lock"/>
   </changeSet>
@@ -1211,5 +1214,159 @@ See application.properties -> spring.liquibase.contexts
     <update tableName="guild_specification">
       <column name="initialized" valueBoolean="true"/>
     </update>
+  </changeSet>
+  <changeSet author="robin (generated)" id="1795892619294-1">
+    <addNotNullConstraint columnDataType="varchar(255)" columnName="unique_id" tableName="script_usage"
+                          validate="true"/>
+  </changeSet>
+  <changeSet author="robin (generated)" id="1796080410231-1">
+    <createTable tableName="filebroker_transfer">
+      <column autoIncrement="true" name="pk" type="BIGINT">
+        <constraints nullable="false" primaryKey="true" primaryKeyName="filebroker_transferPK"/>
+      </column>
+      <column defaultValueComputed="CURRENT_TIMESTAMP" name="creation_timestamp" type="TIMESTAMP(6) WITH TIME ZONE">
+        <constraints nullable="false"/>
+      </column>
+      <column defaultValueNumeric="0" name="fail_count" type="INTEGER">
+        <constraints nullable="false"/>
+      </column>
+      <column name="guild_id" type="VARCHAR(255)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="locked_at" type="TIMESTAMP(6) WITH TIME ZONE"/>
+      <column name="next_attempt_at" type="TIMESTAMP(6) WITH TIME ZONE"/>
+      <column name="spotify_id" type="VARCHAR(255)"/>
+      <column defaultValue="PENDING" name="status" type="VARCHAR(32)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="youtube_id" type="VARCHAR(255)"/>
+      <column name="fk_transfer_group" type="BIGINT"/>
+    </createTable>
+  </changeSet>
+  <changeSet author="robin (generated)" id="1796080410231-2">
+    <createTable tableName="filebroker_transfer_group">
+      <column autoIncrement="true" name="pk" type="BIGINT">
+        <constraints nullable="false" primaryKey="true" primaryKeyName="filebroker_transfer_groupPK"/>
+      </column>
+      <column name="collection_pk" type="BIGINT"/>
+      <column name="collection_title" type="VARCHAR(255)"/>
+      <column defaultValueComputed="CURRENT_TIMESTAMP" name="creation_timestamp" type="TIMESTAMP(6) WITH TIME ZONE">
+        <constraints nullable="false"/>
+      </column>
+      <column name="last_claimed_at" type="TIMESTAMP(6) WITH TIME ZONE"/>
+    </createTable>
+  </changeSet>
+  <changeSet author="robin (generated)" id="1796080410231-3">
+    <createTable tableName="youtube_redirect_index">
+      <column autoIncrement="true" name="pk" type="BIGINT">
+        <constraints nullable="false" primaryKey="true" primaryKeyName="youtube_redirect_indexPK"/>
+      </column>
+      <column name="filebroker_pk" type="BIGINT">
+        <constraints nullable="false"/>
+      </column>
+      <column name="youtube_id" type="VARCHAR(255)">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
+  </changeSet>
+  <changeSet author="robin (generated)" id="1796080410231-4">
+    <addUniqueConstraint columnNames="youtube_id" constraintName="UC_YOUTUBE_REDIRECT_INDEXYOUTUBE_ID_COL"
+                         tableName="youtube_redirect_index"/>
+  </changeSet>
+  <changeSet author="robin (generated)" id="1796080410231-5">
+    <createIndex indexName="filebroker_transfer_group_idx" tableName="filebroker_transfer">
+      <column name="fk_transfer_group"/>
+    </createIndex>
+  </changeSet>
+  <changeSet author="robin (generated)" id="1796080410231-6">
+    <createIndex indexName="filebroker_transfer_guild_pk_idx" tableName="filebroker_transfer">
+      <column name="guild_id"/>
+      <column name="pk"/>
+    </createIndex>
+  </changeSet>
+  <changeSet author="robin (generated)" id="1796080410231-7">
+    <createIndex indexName="filebroker_transfer_status_creation_idx" tableName="filebroker_transfer">
+      <column name="status"/>
+      <column defaultValueComputed="CURRENT_TIMESTAMP" name="creation_timestamp"/>
+    </createIndex>
+  </changeSet>
+  <changeSet author="robin (generated)" id="1796080410231-8">
+    <addForeignKeyConstraint baseColumnNames="fk_transfer_group" baseTableName="filebroker_transfer"
+                             constraintName="filebroker_transfer_group_fkey" deferrable="false"
+                             initiallyDeferred="false" referencedColumnNames="pk"
+                             referencedTableName="filebroker_transfer_group" validate="true"/>
+  </changeSet>
+  <changeSet author="robin (generated)" id="1796156788518-1">
+    <addDefaultValue columnDataType="timestamp(6) with timezone" columnName="creation_timestamp"
+                     defaultValueComputed="CURRENT_TIMESTAMP" tableName="filebroker_transfer"/>
+  </changeSet>
+  <changeSet author="robin (generated)" id="1796156788518-2">
+    <addDefaultValue columnDataType="timestamp(6) with timezone" columnName="creation_timestamp"
+                     defaultValueComputed="CURRENT_TIMESTAMP" tableName="filebroker_transfer"/>
+  </changeSet>
+  <changeSet author="robin (generated)" id="1796156788518-3">
+    <addDefaultValue columnDataType="timestamp(6) with timezone" columnName="creation_timestamp"
+                     defaultValueComputed="CURRENT_TIMESTAMP" tableName="filebroker_transfer_group"/>
+  </changeSet>
+  <changeSet author="robin (generated)" id="1796156788518-4">
+    <addDefaultValue columnDataType="timestamp(6) with timezone" columnName="creation_timestamp"
+                     defaultValueComputed="CURRENT_TIMESTAMP" tableName="filebroker_transfer_group"/>
+  </changeSet>
+  <changeSet author="robin (generated)" id="1796387472562-7">
+    <addColumn tableName="filebroker_transfer">
+      <column name="filebroker_pk" type="BIGINT"/>
+    </addColumn>
+  </changeSet>
+  <changeSet author="robin (generated)" id="1796387472562-8">
+    <addColumn tableName="filebroker_transfer">
+      <column name="result_already_exists" type="BOOLEAN"/>
+    </addColumn>
+  </changeSet>
+  <changeSet author="robin (generated)" id="1796387472562-9">
+    <addColumn tableName="filebroker_transfer_group">
+      <column name="source_key" type="VARCHAR(255)"/>
+    </addColumn>
+  </changeSet>
+  <changeSet author="robin (generated)" id="1796387472562-10">
+    <addColumn tableName="filebroker_transfer">
+      <column name="source_title" type="VARCHAR(300)"/>
+    </addColumn>
+  </changeSet>
+  <changeSet author="robin (generated)" id="1796387472562-11">
+    <createIndex indexName="filebroker_transfer_group_source_idx" tableName="filebroker_transfer_group">
+      <column name="source_key"/>
+      <column name="pk"/>
+    </createIndex>
+  </changeSet>
+  <changeSet author="robin (generated)" id="1796387472562-1">
+    <addDefaultValue columnDataType="timestamp(6) with timezone" columnName="creation_timestamp"
+                     defaultValueComputed="CURRENT_TIMESTAMP" tableName="filebroker_transfer"/>
+  </changeSet>
+  <changeSet author="robin (generated)" id="1796387472562-2">
+    <addDefaultValue columnDataType="timestamp(6) with timezone" columnName="creation_timestamp"
+                     defaultValueComputed="CURRENT_TIMESTAMP" tableName="filebroker_transfer"/>
+  </changeSet>
+  <changeSet author="robin (generated)" id="1796387472562-3">
+    <addDefaultValue columnDataType="timestamp(6) with timezone" columnName="creation_timestamp"
+                     defaultValueComputed="CURRENT_TIMESTAMP" tableName="filebroker_transfer_group"/>
+  </changeSet>
+  <changeSet author="robin (generated)" id="1796387472562-4">
+    <addDefaultValue columnDataType="timestamp(6) with timezone" columnName="creation_timestamp"
+                     defaultValueComputed="CURRENT_TIMESTAMP" tableName="filebroker_transfer_group"/>
+  </changeSet>
+  <changeSet author="robin (generated)" id="1796387472562-5">
+    <dropIndex indexName="filebroker_transfer_group_idx" tableName="filebroker_transfer"/>
+  </changeSet>
+  <changeSet author="robin (generated)" id="1796387472562-6">
+    <createIndex indexName="filebroker_transfer_group_idx" tableName="filebroker_transfer" unique="false">
+      <column name="fk_transfer_group"/>
+      <column name="pk"/>
+    </createIndex>
+  </changeSet>
+  <changeSet author="robin" id="drop-spotify-redirect-index-modification-lock-2.4.0" context="definition">
+    <preConditions onFail="MARK_RAN">
+      <tableExists tableName="spotify_redirect_index_modification_lock"/>
+    </preConditions>
+    <dropTable tableName="spotify_redirect_index_modification_lock"/>
   </changeSet>
 </databaseChangeLog>

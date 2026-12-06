@@ -1,10 +1,5 @@
 package net.robinfriedli.aiode.persist.interceptors;
 
-import java.io.Serializable;
-import java.util.List;
-
-import org.slf4j.Logger;
-
 import com.google.common.collect.HashMultimap;
 import com.google.common.collect.Multimap;
 import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
@@ -17,6 +12,9 @@ import net.robinfriedli.stringlist.StringList;
 import org.hibernate.Hibernate;
 import org.hibernate.Interceptor;
 import org.hibernate.type.Type;
+import org.slf4j.Logger;
+
+import java.util.List;
 
 public class AlertPlaylistModificationInterceptor extends CollectingInterceptor {
 
@@ -32,8 +30,8 @@ public class AlertPlaylistModificationInterceptor extends CollectingInterceptor 
     }
 
     @Override
-    public void onDeleteChained(Object entity, Serializable id, Object[] state, String[] propertyNames, Type[] types) {
-        super.onDeleteChained(entity, id, state, propertyNames, types);
+    public void onRemoveChained(Object entity, Object id, Object[] state, String[] propertyNames, Type[] types) {
+        super.onRemoveChained(entity, id, state, propertyNames, types);
         if (isFirstItemRemoval && entity instanceof Song) {
             // make sure artist collection is initialised before deletion since it might be required to display the removed
             // song at which point the collection can not be initialised anymore, this is only required if only one item

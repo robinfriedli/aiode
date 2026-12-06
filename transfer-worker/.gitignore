@@ -1,0 +1,5 @@
+/target/
+/logs/
+/work/
+.env.local
+.env.secret

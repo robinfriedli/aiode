@@ -1,25 +1,19 @@
 package net.robinfriedli.aiode.persist.interceptors;
 
-import java.io.Serializable;
-import java.util.Comparator;
-import java.util.Iterator;
-import java.util.Set;
-import java.util.stream.Collectors;
-import java.util.stream.StreamSupport;
-
-import org.slf4j.Logger;
-
 import net.robinfriedli.aiode.boot.SpringPropertiesConfig;
-import net.robinfriedli.aiode.entities.Playlist;
-import net.robinfriedli.aiode.entities.PlaylistItem;
-import net.robinfriedli.aiode.entities.Song;
-import net.robinfriedli.aiode.entities.UrlTrack;
-import net.robinfriedli.aiode.entities.Video;
+import net.robinfriedli.aiode.entities.*;
 import net.robinfriedli.aiode.exceptions.InvalidCommandException;
 import net.robinfriedli.aiode.persist.tasks.UpdatePlaylistItemIndicesTask;
 import org.hibernate.Interceptor;
 import org.hibernate.Transaction;
 import org.hibernate.type.Type;
+import org.slf4j.Logger;
+
+import java.util.Comparator;
+import java.util.Iterator;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.StreamSupport;
 
 /**
  * Interceptor that verifies and maintains the integrity of a playlist upon changes are made.
@@ -44,7 +38,7 @@ public class VerifyPlaylistInterceptor extends ChainableInterceptor {
     }
 
     @Override
-    public void onSaveChained(Object entity, Serializable id, Object[] state, String[] propertyNames, Type[] types) {
+    public void onPersistChained(Object entity, Object id, Object[] state, String[] propertyNames, Type[] types) {
         if (entity instanceof PlaylistItem) {
             PlaylistItem playlistItem = (PlaylistItem) entity;
             playlistItem.setOrdinal(ordinal);
@@ -54,7 +48,7 @@ public class VerifyPlaylistInterceptor extends ChainableInterceptor {
     }
 
     @Override
-    public void onDeleteChained(Object entity, Serializable id, Object[] state, String[] propertyNames, Type[] types) {
+    public void onRemoveChained(Object entity, Object id, Object[] state, String[] propertyNames, Type[] types) {
         if (entity instanceof PlaylistItem) {
             PlaylistItem playlistItem = (PlaylistItem) entity;
             Playlist playlist = playlistItem.getPlaylist();

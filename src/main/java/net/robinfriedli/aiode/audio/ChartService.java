@@ -40,12 +40,12 @@ public class ChartService {
 
             for (Object[] record : getGlobalTrackChart(session)) {
                 GlobalTrackChart globalTrackChart = new GlobalTrackChart();
-                globalTrackChart.setSource(session.get(PlaybackHistorySource.class, (long) record[0]));
+                globalTrackChart.setSource(session.find(PlaybackHistorySource.class, (long) record[0]));
                 globalTrackChart.setTrackId((String) record[1]);
                 globalTrackChart.setCount((long) record[2]);
                 Long spotifyItemKindPk = (Long) record[3];
                 if (spotifyItemKindPk != null) {
-                    globalTrackChart.setSpotifyItemKind(session.get(SpotifyItemKind.class, spotifyItemKindPk));
+                    globalTrackChart.setSpotifyItemKind(session.find(SpotifyItemKind.class, spotifyItemKindPk));
                 }
                 globalTrackChart.setMonthly(false);
                 session.persist(globalTrackChart);
@@ -53,12 +53,12 @@ public class ChartService {
 
             for (Object[] record : getGlobalTrackMonthlyChart(session)) {
                 GlobalTrackChart globalTrackChart = new GlobalTrackChart();
-                globalTrackChart.setSource(session.get(PlaybackHistorySource.class, (long) record[0]));
+                globalTrackChart.setSource(session.find(PlaybackHistorySource.class, (long) record[0]));
                 globalTrackChart.setTrackId((String) record[1]);
                 globalTrackChart.setCount((long) record[2]);
                 Long spotifyItemKindPk = (Long) record[3];
                 if (spotifyItemKindPk != null) {
-                    globalTrackChart.setSpotifyItemKind(session.get(SpotifyItemKind.class, spotifyItemKindPk));
+                    globalTrackChart.setSpotifyItemKind(session.find(SpotifyItemKind.class, spotifyItemKindPk));
                 }
                 globalTrackChart.setMonthly(true);
                 session.persist(globalTrackChart);
@@ -66,7 +66,7 @@ public class ChartService {
 
             for (Object[] record : getGlobalArtistChart(session)) {
                 GlobalArtistChart globalArtistChart = new GlobalArtistChart();
-                globalArtistChart.setArtist(session.get(Artist.class, record[0]));
+                globalArtistChart.setArtist(session.find(Artist.class, record[0]));
                 globalArtistChart.setCount((Long) record[1]);
                 globalArtistChart.setMonthly(false);
                 session.persist(globalArtistChart);
@@ -74,7 +74,7 @@ public class ChartService {
 
             for (Object[] record : getGlobalArtistMonthlyChart(session)) {
                 GlobalArtistChart globalArtistChart = new GlobalArtistChart();
-                globalArtistChart.setArtist(session.get(Artist.class, record[0]));
+                globalArtistChart.setArtist(session.find(Artist.class, record[0]));
                 globalArtistChart.setCount((Long) record[1]);
                 globalArtistChart.setMonthly(true);
                 session.persist(globalArtistChart);
