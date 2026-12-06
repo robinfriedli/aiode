@@ -3,6 +3,7 @@ package net.robinfriedli.aiode.audio.exec;
 import net.robinfriedli.aiode.Aiode;
 import net.robinfriedli.aiode.audio.youtube.YouTubePlaylist;
 import net.robinfriedli.aiode.audio.youtube.YouTubeService;
+import net.robinfriedli.aiode.audio.youtube.YouTubeVideo;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -37,7 +38,7 @@ public class YouTubePlaylistPopulationRunnable implements TrackLoadingRunnable<Y
     public void handleCancellation() {
         youTubePlaylistsToLoad.forEach(playlist -> {
             playlist.cancelLoading();
-            playlist.getVideos().forEach(video -> video.completeFilebrokerRedirect(null));
+            playlist.getVideos().forEach(YouTubeVideo::cancelPendingFilebrokerRedirect);
         });
     }
 

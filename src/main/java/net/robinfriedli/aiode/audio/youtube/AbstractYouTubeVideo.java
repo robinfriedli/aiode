@@ -1,20 +1,30 @@
 package net.robinfriedli.aiode.audio.youtube;
 
 import com.sedmelluq.discord.lavaplayer.track.AudioTrack;
+import net.robinfriedli.aiode.Aiode;
 import net.robinfriedli.aiode.audio.AbstractSoftCachedPlayable;
+import net.robinfriedli.aiode.audio.Playable;
+import net.robinfriedli.aiode.concurrent.EagerFetchQueue;
 import net.robinfriedli.aiode.exceptions.UnavailableResourceException;
 import net.robinfriedli.aiode.filebroker.FilebrokerPlayableWrapper;
+import net.robinfriedli.aiode.persist.StaticSessionProvider;
+import net.robinfriedli.filebroker.FilebrokerApi;
+import org.hibernate.Session;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import javax.annotation.Nullable;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Shared redirect state for fully loaded and hollow YouTube videos.
  */
 public abstract class AbstractYouTubeVideo extends AbstractSoftCachedPlayable implements YouTubeVideo {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(AbstractYouTubeVideo.class);
+
+    private final AtomicBoolean loadingFilebrokerRedirect = new AtomicBoolean();
 
     @Nullable
     private volatile CompletableFuture<FilebrokerPlayableWrapper> filebrokerRedirect;
@@ -51,7 +61,14 @@ public abstract class AbstractYouTubeVideo extends AbstractSoftCachedPlayable im
         var redirect = filebrokerRedirect;
         if (redirect != null) {
             try {
-                FilebrokerPlayableWrapper post = redirect.get(3, TimeUnit.MINUTES);
+                FilebrokerPlayableWrapper post;
+                try {
+                    post = redirect.get(100, TimeUnit.MILLISECONDS);
+                } catch (TimeoutException e) {
+                    fetch();
+                    post = redirect.get(3, TimeUnit.MINUTES);
+                }
+
                 if (post != null) {
                     return post.getPlaybackUrl();
                 }
@@ -92,5 +109,72 @@ public abstract class AbstractYouTubeVideo extends AbstractSoftCachedPlayable im
         } else {
             super.setCached(audioTrack);
         }
+    }
+
+    @Override
+    public Playable fetch() {
+        if (tryStartFilebrokerRedirect()) {
+            whenVideoIdReady(() -> {
+                try {
+                    EagerFetchQueue.submitFetch(() -> {
+                        try {
+                            StaticSessionProvider.consumeSession(session ->
+                                loadFilebrokerRedirect(session, Aiode.get().getFilebrokerApi())
+                            );
+                        } catch (RuntimeException e) {
+                            LOGGER.error("Failed to eagerly resolve YouTube filebroker redirect", e);
+                        } finally {
+                            completeFilebrokerRedirect(null);
+                        }
+                    });
+                } catch (RejectedExecutionException e) {
+                    completeFilebrokerRedirect(null);
+                    LOGGER.error("Could not submit YouTube redirect loading task", e);
+                }
+            });
+        }
+        return this;
+    }
+
+    protected void whenVideoIdReady(Runnable action) {
+        action.run();
+    }
+
+    @Override
+    public void resolveFilebrokerRedirect(Session session, FilebrokerApi filebrokerApi) {
+        if (tryStartFilebrokerRedirect()) {
+            loadFilebrokerRedirect(session, filebrokerApi);
+        }
+    }
+
+    @Override
+    public void cancelPendingFilebrokerRedirect() {
+        if (tryStartFilebrokerRedirect()) {
+            completeFilebrokerRedirect(null);
+        }
+    }
+
+    private void loadFilebrokerRedirect(Session session, FilebrokerApi filebrokerApi) {
+        FilebrokerPlayableWrapper post = null;
+        try {
+            post = YouTubeRedirectService.findFilebrokerPost(
+                session,
+                filebrokerApi,
+                getVideoId()
+            );
+        } catch (UnavailableResourceException ignored) {
+            // Private or deleted playlist item.
+        } catch (RuntimeException e) {
+            LOGGER.error("Failed to resolve YouTube filebroker redirect", e);
+        } finally {
+            completeFilebrokerRedirect(post);
+        }
+    }
+
+    private boolean tryStartFilebrokerRedirect() {
+        var redirect = filebrokerRedirect;
+        return redirect != null
+            && !redirect.isDone()
+            && loadingFilebrokerRedirect.compareAndSet(false, true);
     }
 }

@@ -6,6 +6,7 @@ import net.robinfriedli.aiode.audio.spotify.SpotifyTrack;
 import net.robinfriedli.aiode.entities.*;
 import net.robinfriedli.aiode.exceptions.UnavailableResourceException;
 import net.robinfriedli.aiode.filebroker.FilebrokerPlayableWrapper;
+import net.robinfriedli.filebroker.FilebrokerApi;
 import org.hibernate.Session;
 
 import javax.annotation.Nullable;
@@ -124,4 +125,8 @@ public interface YouTubeVideo extends Playable {
     default SpotifyTrack getRedirectedSpotifyTrack() {
         return null;
     }
+
+    void resolveFilebrokerRedirect(Session session, FilebrokerApi filebrokerApi);
+
+    void cancelPendingFilebrokerRedirect();
 }

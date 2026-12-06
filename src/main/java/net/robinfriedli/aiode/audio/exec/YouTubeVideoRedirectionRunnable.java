@@ -1,9 +1,6 @@
 package net.robinfriedli.aiode.audio.exec;
 
-import net.robinfriedli.aiode.audio.youtube.YouTubeRedirectService;
 import net.robinfriedli.aiode.audio.youtube.YouTubeVideo;
-import net.robinfriedli.aiode.exceptions.UnavailableResourceException;
-import net.robinfriedli.aiode.filebroker.FilebrokerPlayableWrapper;
 import net.robinfriedli.aiode.persist.StaticSessionProvider;
 import net.robinfriedli.filebroker.FilebrokerApi;
 import org.hibernate.Session;
@@ -37,7 +34,7 @@ public class YouTubeVideoRedirectionRunnable implements TrackLoadingRunnable<You
 
     @Override
     public void handleCancellation() {
-        videos.forEach(video -> video.completeFilebrokerRedirect(null));
+        videos.forEach(YouTubeVideo::cancelPendingFilebrokerRedirect);
     }
 
     @Override
@@ -53,16 +50,7 @@ public class YouTubeVideoRedirectionRunnable implements TrackLoadingRunnable<You
     }
 
     private void loadItem(YouTubeVideo video, Session session) {
-        FilebrokerPlayableWrapper post = null;
-        try {
-            post = YouTubeRedirectService.findFilebrokerPost(session, filebrokerApi, video.getVideoId());
-        } catch (UnavailableResourceException ignored) {
-            // Private/deleted playlist item; the original video retains its unavailable state.
-        } catch (RuntimeException e) {
-            LOGGER.error("Failed to resolve YouTube filebroker redirect", e);
-        } finally {
-            video.completeFilebrokerRedirect(post);
-        }
+        video.resolveFilebrokerRedirect(session, filebrokerApi);
     }
 
     @Override

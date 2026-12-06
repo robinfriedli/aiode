@@ -99,6 +99,17 @@ public class HollowYouTubeVideo extends AbstractYouTubeVideo {
         isHollow = false;
     }
 
+    @Override
+    protected void whenVideoIdReady(Runnable action) {
+        id.whenComplete((videoId, error) -> {
+            if (error != null) {
+                completeFilebrokerRedirect(null);
+            } else {
+                action.run();
+            }
+        });
+    }
+
     private <E> E getCompleted(CompletableFuture<E> future) throws UnavailableResourceException {
         try {
             return future.get(3, TimeUnit.MINUTES);
