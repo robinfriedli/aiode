@@ -1,17 +1,5 @@
 package net.robinfriedli.aiode.boot.tasks;
 
-import java.util.List;
-import java.util.Objects;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
-import java.util.stream.Collectors;
-
-import javax.annotation.Nullable;
-
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.Guild;
@@ -27,12 +15,22 @@ import net.robinfriedli.aiode.entities.xml.Version;
 import net.robinfriedli.aiode.persist.StaticSessionProvider;
 import net.robinfriedli.aiode.persist.qb.QueryBuilderFactory;
 import net.robinfriedli.jxp.api.XmlElement;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
-import static net.robinfriedli.jxp.queries.Conditions.*;
+import javax.annotation.Nullable;
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+
+import static net.robinfriedli.jxp.queries.Conditions.tagName;
 
 /**
- * Checks if the current version has been launched before and, if not and if the silent attribute is not set or false,
- * sends an update notification with the new features to each guild and then updates the launched attribute
+ * Sends an update notification to each guild that has not yet been notified about the current version,
+ * unless the version is marked as silent. Notification state is persisted in {@link GuildSpecification}.
  */
 public class VersionUpdateAlertTask implements StartupTask {
 

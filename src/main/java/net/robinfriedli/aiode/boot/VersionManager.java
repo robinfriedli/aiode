@@ -1,7 +1,14 @@
 package net.robinfriedli.aiode.boot;
 
+import net.robinfriedli.aiode.entities.xml.Version;
+import net.robinfriedli.jxp.api.JxpBackend;
+import net.robinfriedli.jxp.api.XmlElement;
+import net.robinfriedli.jxp.persist.Context;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.Resource;
+import org.springframework.stereotype.Component;
+
 import java.io.BufferedReader;
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -9,12 +16,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
-
-import net.robinfriedli.aiode.entities.xml.Version;
-import net.robinfriedli.jxp.api.JxpBackend;
-import net.robinfriedli.jxp.api.XmlElement;
-import net.robinfriedli.jxp.persist.Context;
-import org.springframework.stereotype.Component;
 
 import static net.robinfriedli.jxp.queries.Conditions.*;
 
@@ -26,14 +27,15 @@ public class VersionManager {
 
     private final Context context;
 
-    public VersionManager(JxpBackend jxpBackend) {
-        File versionsFile = new File("./versions.xml");
-
-        if (!versionsFile.exists()) {
-            throw new IllegalStateException("Could not find versions.xml in current directory. Aiode has either been started in the wrong working directory or the file was deleted.");
+    public VersionManager(
+        @Value("classpath:xml-contributions/versions.xml") Resource versionsResource,
+        JxpBackend jxpBackend
+    ) {
+        try (InputStream inputStream = versionsResource.getInputStream()) {
+            this.context = jxpBackend.createContext(inputStream);
+        } catch (IOException e) {
+            throw new RuntimeException("Could not instantiate " + getClass().getSimpleName(), e);
         }
-
-        this.context = jxpBackend.getContext(versionsFile);
     }
 
     /**
@@ -86,19 +88,20 @@ public class VersionManager {
      */
     public List<Version> getCurrentVersionOrLower() {
         return context.query(
-            and(
-                instanceOf(Version.class),
-                xmlElement -> 0 >= compareVersionString(xmlElement.getAttribute("version").getValue(), getCurrentVersionString())
-            ), Version.class)
+                and(
+                    instanceOf(Version.class),
+                    xmlElement -> 0 >= compareVersionString(xmlElement.getAttribute("version").getValue(), getCurrentVersionString())
+                ), Version.class)
             .getResultStream()
             .sorted(Comparator.reverseOrder())
             .collect(Collectors.toList());
     }
 
     private String getCurrentVersionString() {
-        try {
+        try (
             InputStream resourceAsStream = getClass().getResourceAsStream("/current-version.txt");
-            BufferedReader bufferedReader = new BufferedReader(new InputStreamReader(resourceAsStream));
+            BufferedReader bufferedReader = new BufferedReader(new InputStreamReader(resourceAsStream))
+        ) {
             return bufferedReader.readLine();
         } catch (IOException e) {
             throw new RuntimeException("IOException occurred while trying to read current version", e);
