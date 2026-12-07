@@ -150,6 +150,17 @@ release executable, `User` to an account with staging permissions, and
 - Ordinary failures use exponential retry backoff. Database session failures
   trigger reconnects after ten seconds without consuming a media retry. Failed
   authentication before claiming work also does not consume retries.
+- Spotify API rate limits defer the affected transfer without incrementing its
+  failure count. Before enqueueing or retrying a download, and while waiting for
+  one, the worker checks OnTheSpot's `/system/rate-limit` diagnostics. It uses the
+  original `retry_after` plus `last_event` rather than OnTheSpot's capped cooldown.
+  An explicit rate-limit error without a usable diagnostic deadline falls back to
+  five minutes. Deferral persists `next_attempt_at` and releases the claim locks;
+  later items in the same group wait, while unrelated transfers and collection
+  synchronization can proceed. Existing filebroker mappings and completed staging
+  downloads can still be reused. OnTheSpot's diagnostic state is in memory, so a
+  provider restart may require rediscovering a rate limit for other transfers.
+  The worker does not cancel downloads or control OnTheSpot's internal retries.
 
 ### Concurrent workers
 

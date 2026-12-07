@@ -549,6 +549,34 @@ pub async fn complete(client: &Client, pk: i64, already_exists: bool) -> Result<
     Ok(())
 }
 
+/// A provider cooldown is not a failed media attempt. Persist its absolute
+/// expiration before releasing the task and source locks.
+pub async fn defer_transfer(client: &Client, task: &Transfer, retry_at: i64) -> Result<()> {
+    let retry_time =
+        chrono::DateTime::from_timestamp(retry_at, 0).context("Invalid retry timestamp")?;
+    let updated = client
+        .execute(
+            "UPDATE filebroker_transfer
+             SET status = 'FAILED_RETRY', locked_at = NULL,
+                 next_attempt_at = to_timestamp($2::bigint::double precision)
+             WHERE pk = $1 AND status = 'IN_PROGRESS'",
+            &[&task.pk, &retry_at],
+        )
+        .await?;
+    ensure!(
+        updated == 1,
+        "Transfer {} is no longer in progress",
+        task.pk
+    );
+    log::warn!(
+        "Transfer #{} deferred by provider rate limit until {}; failure count unchanged ({})",
+        task.pk,
+        retry_time,
+        task.fail_count
+    );
+    Ok(())
+}
+
 fn retry_delay(failures: i32, retry_base_seconds: i64, retry_max_seconds: i64) -> i64 {
     retry_base_seconds
         .saturating_mul(2_i64.saturating_pow((failures - 1).clamp(0, 30) as u32))
@@ -747,6 +775,46 @@ mod tests {
         assert_eq!(next.pk, 4);
         complete(&c, duplicate.pk, true).await?;
         release_claim_locks(&c, &duplicate).await?;
+        // A provider cooldown must pause the group without consuming a retry.
+        let retry_at: i64 = c
+            .query_one("SELECT EXTRACT(EPOCH FROM now())::bigint + 20004", &[])
+            .await?
+            .get(0);
+        defer_transfer(&b, &next, retry_at).await?;
+        release_claim_locks(&b, &next).await?;
+        recover(&c).await?;
+        let row = c
+            .query_one(
+                "SELECT status, fail_count, locked_at IS NULL,
+                        EXTRACT(EPOCH FROM next_attempt_at)::bigint
+                 FROM filebroker_transfer WHERE pk = 4",
+                &[],
+            )
+            .await?;
+        assert_eq!(row.get::<_, String>(0), "FAILED_RETRY");
+        assert_eq!(row.get::<_, i32>(1), 0);
+        assert!(row.get::<_, bool>(2));
+        assert_eq!(row.get::<_, i64>(3), retry_at);
+        assert!(claim(&mut c).await?.is_none());
+        c.execute(
+            "INSERT INTO filebroker_transfer (pk, youtube_id) VALUES (7, 'abcdefghijk')",
+            &[],
+        )
+        .await?;
+        let unrelated = claim(&mut c).await?.context("Unrelated transfer blocked")?;
+        assert_eq!(unrelated.pk, 7);
+        complete(&c, unrelated.pk, false).await?;
+        release_claim_locks(&c, &unrelated).await?;
+        c.execute(
+            "UPDATE filebroker_transfer SET next_attempt_at = now() WHERE pk = 4",
+            &[],
+        )
+        .await?;
+        let next = claim(&mut b)
+            .await?
+            .context("Deferred transfer not eligible")?;
+        assert_eq!(next.pk, 4);
+        assert_eq!(next.fail_count, 0);
         // A retry must block later items/groups without blocking unrelated work.
         fail(&b, &next, 2, 60, 60).await?;
         recover(&c).await?;
@@ -796,6 +864,17 @@ mod tests {
         let recovered_retry = claim(&mut c)
             .await?
             .context("Interrupted retry not recovered")?;
+        assert_eq!(recovered_retry.pk, 4);
+        assert_eq!(recovered_retry.fail_count, 1);
+        defer_transfer(&c, &recovered_retry, retry_at).await?;
+        release_claim_locks(&c, &recovered_retry).await?;
+        assert!(claim(&mut c).await?.is_none());
+        c.execute(
+            "UPDATE filebroker_transfer SET next_attempt_at = now() WHERE pk = 4",
+            &[],
+        )
+        .await?;
+        let recovered_retry = claim(&mut c).await?.context("Missing deferred retry")?;
         assert_eq!(recovered_retry.pk, 4);
         assert_eq!(recovered_retry.fail_count, 1);
         fail(&c, &recovered_retry, 2, 60, 60).await?;

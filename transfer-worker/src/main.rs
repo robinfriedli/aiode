@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use config::Config;
 use db::{Source, Transfer};
 use filebroker::Filebroker;
-use onthespot::{Download, OnTheSpot};
+use onthespot::{Download, OnTheSpot, SpotifyRateLimited};
 use std::{io::ErrorKind, path::Path};
 use tokio::{fs, signal, time};
 use tokio_postgres::Client;
@@ -126,6 +126,10 @@ async fn run(
                 return Err(
                     error.context(format!("Database failure processing transfer #{}", task.pk))
                 );
+            }
+            Err(error) if error.downcast_ref::<SpotifyRateLimited>().is_some() => {
+                let limit = error.downcast_ref::<SpotifyRateLimited>().unwrap();
+                db::defer_transfer(client, &task, limit.retry_at).await?;
             }
             Err(error) => {
                 log::error!("Transfer #{} failed: {error:#}", task.pk);
