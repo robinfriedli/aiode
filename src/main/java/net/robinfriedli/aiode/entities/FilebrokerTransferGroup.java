@@ -33,6 +33,13 @@ public class FilebrokerTransferGroup {
     @Column(name = "last_claimed_at")
     private Instant lastClaimedAt;
 
+    @Column(name = "collection_fail_count", nullable = false)
+    @ColumnDefault("0")
+    private int collectionFailCount;
+
+    @Column(name = "next_collection_attempt_at")
+    private Instant nextCollectionAttemptAt;
+
     public FilebrokerTransferGroup() {
     }
 
@@ -63,5 +70,13 @@ public class FilebrokerTransferGroup {
 
     public Instant getLastClaimedAt() {
         return lastClaimedAt;
+    }
+
+    public int getCollectionFailCount() {
+        return collectionFailCount;
+    }
+
+    public Instant getNextCollectionAttemptAt() {
+        return nextCollectionAttemptAt;
     }
 }

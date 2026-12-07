@@ -358,7 +358,7 @@ pub async fn group(client: &Client, pk: i64) -> Result<TransferGroup> {
 pub async fn save_collection(client: &Client, group_pk: i64, collection_pk: i64) -> Result<()> {
     let updated = client
         .execute(
-            "UPDATE filebroker_transfer_group SET collection_pk = $2 WHERE pk = $1",
+            "UPDATE filebroker_transfer_group SET collection_pk = $2, next_collection_attempt_at = NULL WHERE pk = $1",
             &[&group_pk, &collection_pk],
         )
         .await?;
@@ -374,57 +374,152 @@ pub struct CollectionSnapshot {
     pub contains_spotify: bool,
 }
 
-/// Return the complete ordered snapshot only when the current transfer is the last
-/// unresolved item and every other item succeeded. Failed snapshots never overwrite
-/// an existing collection. The current item's result is saved before this call.
+/// A source-keyed group with terminal media transfers and at least one resolved post.
+/// The collection source advisory lock is held until synchronization is persisted
+/// or deferred. A disconnected session leaves the group eligible for another worker.
+pub struct CollectionClaim {
+    pub pk: i64,
+    pub source_key: String,
+    pub collection_title: Option<String>,
+    pub fail_count: i32,
+}
+
+pub async fn claim_collection(
+    client: &mut Client,
+    max_attempts: i32,
+) -> Result<Option<CollectionClaim>> {
+    let mut skipped: Vec<i64> = Vec::new();
+    loop {
+        let transaction = client.transaction().await?;
+        let row = transaction
+            .query_opt(
+                "SELECT g.pk, g.source_key, g.collection_title, g.collection_fail_count
+                 FROM filebroker_transfer_group g
+                 WHERE g.source_key IS NOT NULL
+                   AND g.collection_pk IS NULL
+                   AND g.collection_fail_count < $2
+                   AND NOT (g.pk = ANY($1::bigint[]))
+                   AND (g.next_collection_attempt_at IS NULL OR g.next_collection_attempt_at <= now())
+                   AND NOT EXISTS (
+                       SELECT 1 FROM filebroker_transfer t
+                       WHERE t.fk_transfer_group = g.pk
+                         AND t.status NOT IN ('COMPLETED', 'ALREADY_EXISTS', 'FAILED')
+                   )
+                   AND EXISTS (
+                       SELECT 1 FROM filebroker_transfer t
+                       WHERE t.fk_transfer_group = g.pk
+                         AND t.status IN ('COMPLETED', 'ALREADY_EXISTS')
+                         AND t.filebroker_pk IS NOT NULL
+                   )
+                 ORDER BY COALESCE(g.next_collection_attempt_at, g.creation_timestamp), g.pk
+                 LIMIT 1 FOR UPDATE OF g SKIP LOCKED",
+                &[&skipped, &max_attempts],
+            )
+            .await?;
+        let Some(row) = row else {
+            transaction.commit().await?;
+            return Ok(None);
+        };
+        let group = CollectionClaim {
+            pk: row.get(0),
+            source_key: row.get(1),
+            collection_title: row.get(2),
+            fail_count: row.get(3),
+        };
+        if !try_identity_lock(&transaction, COLLECTION_LOCK, &group.source_key).await? {
+            transaction.rollback().await?;
+            skipped.push(group.pk);
+            continue;
+        }
+        // Keep the session-level lock, not the transaction or row lock, during HTTP calls.
+        transaction.commit().await?;
+        return Ok(Some(group));
+    }
+}
+
+pub async fn release_collection_lock(client: &Client, group: &CollectionClaim) -> Result<()> {
+    release_identity_lock(client, COLLECTION_LOCK, &group.source_key).await
+}
+
+pub async fn fail_collection(
+    client: &Client,
+    group: &CollectionClaim,
+    max_attempts: i32,
+    retry_base_seconds: i64,
+    retry_max_seconds: i64,
+) -> Result<()> {
+    let failures = group.fail_count.saturating_add(1);
+    let delay = retry_delay(failures, retry_base_seconds, retry_max_seconds);
+    let updated = client
+        .execute(
+            "UPDATE filebroker_transfer_group
+             SET collection_fail_count = $2,
+                 next_collection_attempt_at = CASE WHEN $2::integer >= $3::integer THEN NULL
+                     ELSE now() + $4::bigint * interval '1 second' END
+             WHERE pk = $1 AND collection_pk IS NULL AND collection_fail_count = $5",
+            &[
+                &group.pk,
+                &failures,
+                &max_attempts,
+                &delay,
+                &group.fail_count,
+            ],
+        )
+        .await?;
+    ensure!(
+        updated == 1,
+        "Collection group {} is no longer pending",
+        group.pk
+    );
+    if failures >= max_attempts {
+        log::warn!(
+            "Collection synchronization for group #{} permanently failed after {failures} attempts",
+            group.pk
+        );
+    } else {
+        log::warn!(
+            "Collection synchronization for group #{} scheduled for retry in {delay} seconds (attempt {failures}/{max_attempts} failed)",
+            group.pk
+        );
+    }
+    Ok(())
+}
+
+/// Return the ordered successful posts once every item is terminal. Permanently
+/// failed items are omitted; retrying items still prevent synchronization.
 pub async fn collection_snapshot(
     client: &Client,
     group_pk: i64,
-    current_pk: i64,
 ) -> Result<Option<CollectionSnapshot>> {
-    // Avoid loading every group item after each download. Only the final task
-    // needs to materialize the complete snapshot.
-    let blocked: bool = client
-        .query_one(
-            "SELECT EXISTS (SELECT 1 FROM filebroker_transfer
-                        WHERE fk_transfer_group = $1 AND pk <> $2
-                          AND status NOT IN ('COMPLETED', 'ALREADY_EXISTS'))",
-            &[&group_pk, &current_pk],
-        )
-        .await?
-        .get(0);
-    if blocked {
-        return Ok(None);
-    }
     let rows = client
         .query(
-            "SELECT pk, status, filebroker_pk, spotify_id IS NOT NULL FROM filebroker_transfer
-         WHERE fk_transfer_group = $1 ORDER BY pk",
+            "SELECT status, filebroker_pk, spotify_id IS NOT NULL FROM filebroker_transfer
+             WHERE fk_transfer_group = $1 ORDER BY pk",
             &[&group_pk],
         )
         .await?;
     resolved_snapshot(
         rows.into_iter()
-            .map(|row| (row.get(0), row.get(1), row.get(2), row.get(3))),
-        current_pk,
+            .map(|row| (row.get(0), row.get(1), row.get(2))),
     )
 }
 
 fn resolved_snapshot(
-    rows: impl IntoIterator<Item = (i64, String, Option<i64>, bool)>,
-    current_pk: i64,
+    rows: impl IntoIterator<Item = (String, Option<i64>, bool)>,
 ) -> Result<Option<CollectionSnapshot>> {
     let mut posts = Vec::new();
     let mut contains_spotify = false;
-    for (pk, status, post_pk, spotify) in rows {
-        if pk != current_pk && !matches!(status.as_str(), "COMPLETED" | "ALREADY_EXISTS") {
-            return Ok(None);
+    for (status, post_pk, spotify) in rows {
+        match status.as_str() {
+            "COMPLETED" | "ALREADY_EXISTS" => {
+                posts.push(post_pk.context("Resolved collection item has no post PK")?);
+                contains_spotify |= spotify;
+            }
+            "FAILED" => continue,
+            _ => return Ok(None),
         }
-        posts.push(post_pk.context("Resolved collection item has no post PK")?);
-        contains_spotify |= spotify;
     }
-    ensure!(!posts.is_empty(), "Empty collection snapshot");
-    Ok(Some(CollectionSnapshot {
+    Ok((!posts.is_empty()).then_some(CollectionSnapshot {
         posts,
         contains_spotify,
     }))
@@ -454,6 +549,40 @@ pub async fn complete(client: &Client, pk: i64, already_exists: bool) -> Result<
     Ok(())
 }
 
+/// A provider cooldown is not a failed media attempt. Persist its absolute
+/// expiration before releasing the task and source locks.
+pub async fn defer_transfer(client: &Client, task: &Transfer, retry_at: i64) -> Result<()> {
+    let retry_time =
+        chrono::DateTime::from_timestamp(retry_at, 0).context("Invalid retry timestamp")?;
+    let updated = client
+        .execute(
+            "UPDATE filebroker_transfer
+             SET status = 'FAILED_RETRY', locked_at = NULL,
+                 next_attempt_at = to_timestamp($2::bigint::double precision)
+             WHERE pk = $1 AND status = 'IN_PROGRESS'",
+            &[&task.pk, &retry_at],
+        )
+        .await?;
+    ensure!(
+        updated == 1,
+        "Transfer {} is no longer in progress",
+        task.pk
+    );
+    log::warn!(
+        "Transfer #{} deferred by provider rate limit until {}; failure count unchanged ({})",
+        task.pk,
+        retry_time,
+        task.fail_count
+    );
+    Ok(())
+}
+
+fn retry_delay(failures: i32, retry_base_seconds: i64, retry_max_seconds: i64) -> i64 {
+    retry_base_seconds
+        .saturating_mul(2_i64.saturating_pow((failures - 1).clamp(0, 30) as u32))
+        .min(retry_max_seconds)
+}
+
 pub async fn fail(
     client: &Client,
     task: &Transfer,
@@ -462,9 +591,7 @@ pub async fn fail(
     retry_max_seconds: i64,
 ) -> Result<()> {
     let failures = task.fail_count.saturating_add(1);
-    let delay = retry_base_seconds
-        .saturating_mul(2_i64.saturating_pow((failures - 1).clamp(0, 30) as u32))
-        .min(retry_max_seconds);
+    let delay = retry_delay(failures, retry_base_seconds, retry_max_seconds);
 
     let updated = client
         .execute(
@@ -648,6 +775,46 @@ mod tests {
         assert_eq!(next.pk, 4);
         complete(&c, duplicate.pk, true).await?;
         release_claim_locks(&c, &duplicate).await?;
+        // A provider cooldown must pause the group without consuming a retry.
+        let retry_at: i64 = c
+            .query_one("SELECT EXTRACT(EPOCH FROM now())::bigint + 20004", &[])
+            .await?
+            .get(0);
+        defer_transfer(&b, &next, retry_at).await?;
+        release_claim_locks(&b, &next).await?;
+        recover(&c).await?;
+        let row = c
+            .query_one(
+                "SELECT status, fail_count, locked_at IS NULL,
+                        EXTRACT(EPOCH FROM next_attempt_at)::bigint
+                 FROM filebroker_transfer WHERE pk = 4",
+                &[],
+            )
+            .await?;
+        assert_eq!(row.get::<_, String>(0), "FAILED_RETRY");
+        assert_eq!(row.get::<_, i32>(1), 0);
+        assert!(row.get::<_, bool>(2));
+        assert_eq!(row.get::<_, i64>(3), retry_at);
+        assert!(claim(&mut c).await?.is_none());
+        c.execute(
+            "INSERT INTO filebroker_transfer (pk, youtube_id) VALUES (7, 'abcdefghijk')",
+            &[],
+        )
+        .await?;
+        let unrelated = claim(&mut c).await?.context("Unrelated transfer blocked")?;
+        assert_eq!(unrelated.pk, 7);
+        complete(&c, unrelated.pk, false).await?;
+        release_claim_locks(&c, &unrelated).await?;
+        c.execute(
+            "UPDATE filebroker_transfer SET next_attempt_at = now() WHERE pk = 4",
+            &[],
+        )
+        .await?;
+        let next = claim(&mut b)
+            .await?
+            .context("Deferred transfer not eligible")?;
+        assert_eq!(next.pk, 4);
+        assert_eq!(next.fail_count, 0);
         // A retry must block later items/groups without blocking unrelated work.
         fail(&b, &next, 2, 60, 60).await?;
         recover(&c).await?;
@@ -699,6 +866,17 @@ mod tests {
             .context("Interrupted retry not recovered")?;
         assert_eq!(recovered_retry.pk, 4);
         assert_eq!(recovered_retry.fail_count, 1);
+        defer_transfer(&c, &recovered_retry, retry_at).await?;
+        release_claim_locks(&c, &recovered_retry).await?;
+        assert!(claim(&mut c).await?.is_none());
+        c.execute(
+            "UPDATE filebroker_transfer SET next_attempt_at = now() WHERE pk = 4",
+            &[],
+        )
+        .await?;
+        let recovered_retry = claim(&mut c).await?.context("Missing deferred retry")?;
+        assert_eq!(recovered_retry.pk, 4);
+        assert_eq!(recovered_retry.fail_count, 1);
         fail(&c, &recovered_retry, 2, 60, 60).await?;
         release_claim_locks(&c, &recovered_retry).await?;
         recover(&c).await?;
@@ -728,15 +906,14 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_preserves_source_order_not_post_order() {
-        let snapshot = resolved_snapshot(
-            [
-                (1, "ALREADY_EXISTS".into(), Some(90), true),
-                (2, "COMPLETED".into(), Some(12), false),
-                (3, "IN_PROGRESS".into(), Some(90), true),
-            ],
-            3,
-        )
+    fn snapshot_preserves_source_order_and_skips_terminal_failures() {
+        let snapshot = resolved_snapshot([
+            ("ALREADY_EXISTS".into(), Some(90), true),
+            ("FAILED".into(), None, true),
+            ("COMPLETED".into(), Some(12), false),
+            ("COMPLETED".into(), Some(90), true),
+            ("FAILED".into(), None, true),
+        ])
         .unwrap()
         .unwrap();
         assert_eq!(snapshot.posts, [90, 12, 90]);
@@ -744,17 +921,193 @@ mod tests {
     }
 
     #[test]
-    fn incomplete_or_failed_snapshot_cannot_overwrite_collection() {
-        for status in ["PENDING", "FAILED_RETRY", "FAILED"] {
-            let snapshot = resolved_snapshot(
-                [
-                    (1, "IN_PROGRESS".into(), Some(90), true),
-                    (2, status.into(), None, true),
-                ],
-                1,
-            )
+    fn incomplete_snapshot_cannot_overwrite_collection() {
+        for status in ["PENDING", "FAILED_RETRY", "IN_PROGRESS"] {
+            let snapshot = resolved_snapshot([
+                ("COMPLETED".into(), Some(90), true),
+                (status.into(), None, true),
+            ])
             .unwrap();
             assert!(snapshot.is_none());
         }
+    }
+
+    #[test]
+    fn empty_or_all_failed_snapshot_does_not_create_collection() {
+        assert!(resolved_snapshot([]).unwrap().is_none());
+        assert!(
+            resolved_snapshot([("FAILED".into(), None, true)])
+                .unwrap()
+                .is_none()
+        );
+        assert!(resolved_snapshot([("COMPLETED".into(), None, true)]).is_err());
+    }
+
+    // A failed final transfer must not prevent finalization. The source lock
+    // serializes finalizers, and persisted backoff survives session termination.
+    #[tokio::test]
+    #[ignore = "requires TRANSFER_TEST_DATABASE_URL for a disposable PostgreSQL database"]
+    async fn concurrent_collection_finalization() -> Result<()> {
+        let url = std::env::var("TRANSFER_TEST_DATABASE_URL")?;
+        let (mut a, a_connection) = tokio_postgres::connect(&url, NoTls).await?;
+        let a_connection = tokio::spawn(a_connection);
+        let (mut b, b_connection) = tokio_postgres::connect(&url, NoTls).await?;
+        let b_connection = tokio::spawn(b_connection);
+        let pid: i32 = a.query_one("SELECT pg_backend_pid()", &[]).await?.get(0);
+        let schema = format!("collection_finalization_test_{pid}");
+        a.batch_execute(&format!(
+            "CREATE SCHEMA {schema}; SET search_path TO {schema};
+             CREATE TABLE filebroker_transfer_group (
+                 pk bigint PRIMARY KEY, source_key text, collection_title text,
+                 collection_pk bigint, creation_timestamp timestamptz DEFAULT now(),
+                 collection_fail_count integer NOT NULL DEFAULT 0,
+                 next_collection_attempt_at timestamptz
+             );
+             CREATE TABLE filebroker_transfer (
+                 pk bigint PRIMARY KEY, fk_transfer_group bigint, status text,
+                 filebroker_pk bigint, spotify_id text
+             );
+             INSERT INTO filebroker_transfer_group (pk, source_key, collection_title) VALUES
+                 (1, '{schema}:same', 'First'), (2, '{schema}:same', 'Second'),
+                 (3, '{schema}:failed', 'All failed'), (4, '{schema}:pending', 'Pending'),
+                 (5, '{schema}:other', 'Other');
+             INSERT INTO filebroker_transfer (pk, fk_transfer_group, status, filebroker_pk) VALUES
+                 (1, 1, 'COMPLETED', 90), (2, 1, 'FAILED', NULL),
+                 (3, 2, 'ALREADY_EXISTS', 12), (4, 3, 'FAILED', NULL),
+                 (5, 4, 'COMPLETED', 15), (6, 4, 'FAILED_RETRY', NULL),
+                 (7, 5, 'COMPLETED', 30)"
+        ))
+        .await?;
+        b.batch_execute(&format!("SET search_path TO {schema}"))
+            .await?;
+
+        let first = claim_collection(&mut a, 3)
+            .await?
+            .context("Missing first group")?;
+        assert_eq!(first.pk, 1);
+        assert_eq!(
+            collection_snapshot(&a, first.pk).await?.unwrap().posts,
+            [90]
+        );
+        let other = claim_collection(&mut b, 3)
+            .await?
+            .context("Unrelated group blocked")?;
+        assert_eq!(other.pk, 5);
+        save_collection(&b, other.pk, 101).await?;
+        release_collection_lock(&b, &other).await?;
+        assert!(claim_collection(&mut b, 3).await?.is_none());
+
+        // Interrupt the finalizer before saving anything. It must be reclaimable
+        // without changing any media statuses or retry counts.
+        drop(a);
+        a_connection.await??;
+        let recovered = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Some(group) = claim_collection(&mut b, 3).await? {
+                    break Ok::<_, anyhow::Error>(group);
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await??;
+        assert_eq!(recovered.pk, 1);
+        assert_eq!(recovered.fail_count, 0);
+        fail_collection(&b, &recovered, 3, 60, 90).await?;
+        release_collection_lock(&b, &recovered).await?;
+        let newer = claim_collection(&mut b, 3)
+            .await?
+            .context("Newer group blocked by backoff")?;
+        assert_eq!(newer.pk, 2);
+        save_collection(&b, newer.pk, 102).await?;
+        release_collection_lock(&b, &newer).await?;
+        assert!(claim_collection(&mut b, 3).await?.is_none());
+
+        b.execute(
+            "UPDATE filebroker_transfer_group SET next_collection_attempt_at = now() WHERE pk = 1",
+            &[],
+        )
+        .await?;
+        let retry = claim_collection(&mut b, 3)
+            .await?
+            .context("Deferred group not eligible")?;
+        assert_eq!(retry.pk, 1);
+        assert_eq!(retry.fail_count, 1);
+        assert_eq!(
+            latest_collection(&b, &retry.source_key).await?,
+            Some((2, 102))
+        );
+        save_collection(&b, retry.pk, 102).await?;
+        release_collection_lock(&b, &retry).await?;
+        assert!(claim_collection(&mut b, 3).await?.is_none());
+
+        // Make the remaining group terminal, then exhaust its independent retries.
+        b.execute(
+            "UPDATE filebroker_transfer SET status = 'FAILED' WHERE pk = 6",
+            &[],
+        )
+        .await?;
+        for attempt in 1..=3_i32 {
+            let group = claim_collection(&mut b, 3)
+                .await?
+                .context("Missing collection attempt")?;
+            assert_eq!(group.pk, 4);
+            assert_eq!(group.fail_count, attempt - 1);
+            fail_collection(&b, &group, 3, 60, 90).await?;
+            release_collection_lock(&b, &group).await?;
+            let row = b
+                .query_one(
+                    "SELECT collection_fail_count, collection_pk IS NULL,
+                        next_collection_attempt_at IS NULL,
+                        COALESCE(EXTRACT(EPOCH FROM next_collection_attempt_at - now()), 0)::float8
+                 FROM filebroker_transfer_group WHERE pk = 4",
+                    &[],
+                )
+                .await?;
+            assert_eq!(row.get::<_, i32>(0), attempt);
+            assert!(row.get::<_, bool>(1));
+            assert_eq!(row.get::<_, bool>(2), attempt == 3);
+            if attempt < 3 {
+                let delay = row.get::<_, f64>(3);
+                let expected = if attempt == 1 { 60.0 } else { 90.0 };
+                assert!(delay > 0.0 && delay <= expected);
+                assert!(delay > expected - 10.0);
+            }
+            assert!(claim_collection(&mut b, 3).await?.is_none());
+            if attempt < 3 {
+                b.execute(
+                    "UPDATE filebroker_transfer_group SET next_collection_attempt_at = now() WHERE pk = 4",
+                    &[],
+                ).await?;
+            }
+        }
+        // Exhaustion survives a reconnect and leaves media results unchanged.
+        drop(b);
+        b_connection.await??;
+        let (mut b, b_connection) = tokio_postgres::connect(&url, NoTls).await?;
+        let b_connection = tokio::spawn(b_connection);
+        b.batch_execute(&format!("SET search_path TO {schema}"))
+            .await?;
+        assert!(claim_collection(&mut b, 3).await?.is_none());
+        assert_eq!(collection_snapshot(&b, 4).await?.unwrap().posts, [15]);
+        // A manual reset permits another attempt without requeueing media.
+        b.execute(
+            "UPDATE filebroker_transfer_group SET collection_fail_count = 0,
+                 next_collection_attempt_at = NULL WHERE pk = 4",
+            &[],
+        )
+        .await?;
+        let reset = claim_collection(&mut b, 3)
+            .await?
+            .context("Reset group not eligible")?;
+        assert_eq!(reset.pk, 4);
+        save_collection(&b, reset.pk, 103).await?;
+        release_collection_lock(&b, &reset).await?;
+        assert!(claim_collection(&mut b, 3).await?.is_none());
+
+        b.batch_execute(&format!("DROP SCHEMA {schema} CASCADE"))
+            .await?;
+        drop(b);
+        b_connection.await??;
+        Ok(())
     }
 }

@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use config::Config;
 use db::{Source, Transfer};
 use filebroker::Filebroker;
-use onthespot::{Download, OnTheSpot};
+use onthespot::{Download, OnTheSpot, SpotifyRateLimited};
 use std::{io::ErrorKind, path::Path};
 use tokio::{fs, signal, time};
 use tokio_postgres::Client;
@@ -100,8 +100,12 @@ async fn run(
         db::recover(client).await?;
         // Authentication failures are infrastructure failures, not track failures.
         filebroker.ensure_login().await?;
+        // Process at most one ready collection per iteration so media work is not starved.
+        let finalized = finalize_next_collection(config, client, filebroker).await?;
         let Some(task) = db::claim(client).await? else {
-            time::sleep(config.poll_interval).await;
+            if !finalized {
+                time::sleep(config.poll_interval).await;
+            }
             continue;
         };
         log::info!("Processing transfer #{}", task.pk);
@@ -122,6 +126,10 @@ async fn run(
                 return Err(
                     error.context(format!("Database failure processing transfer #{}", task.pk))
                 );
+            }
+            Err(error) if error.downcast_ref::<SpotifyRateLimited>().is_some() => {
+                let limit = error.downcast_ref::<SpotifyRateLimited>().unwrap();
+                db::defer_transfer(client, &task, limit.retry_at).await?;
             }
             Err(error) => {
                 log::error!("Transfer #{} failed: {error:#}", task.pk);
@@ -259,34 +267,9 @@ async fn execute(
 
     if let Some(group_pk) = task.group_pk {
         let group = db::group(client, group_pk).await?;
-        if let Some(source_key) = group.source_key.as_deref() {
-            // Do not mutate a previously synchronized collection until the entire
-            // new snapshot is ready. Preserve the order of transfer PKs.
-            if let Some(snapshot) = db::collection_snapshot(client, group_pk, task.pk).await? {
-                let previous = db::latest_collection(client, source_key).await?;
-                if previous.is_some_and(|(pk, _)| pk > group_pk) {
-                    // A later submission already synchronized this source (e.g. an
-                    // older submission committed late). Do not roll it back.
-                    let (_, collection_pk) = previous.unwrap();
-                    db::save_collection(client, group_pk, collection_pk).await?;
-                } else {
-                    let title = group
-                        .collection_title
-                        .as_deref()
-                        .context("Missing collection title")?;
-                    let existing_pk = previous.map(|(_, pk)| pk);
-                    let collection_pk = filebroker
-                        .sync_collection(
-                            existing_pk,
-                            title,
-                            &snapshot.posts,
-                            snapshot.contains_spotify,
-                        )
-                        .await?;
-                    db::save_collection(client, group_pk, collection_pk).await?;
-                }
-            }
-        } else if group.collection_pk.is_some() || group.collection_title.is_some() {
+        if group.source_key.is_none()
+            && (group.collection_pk.is_some() || group.collection_title.is_some())
+        {
             // Groups created before source identity was stored retain their original
             // append behavior; their historical source cannot be inferred safely.
             let tag_pks = post.music_tag_pks();
@@ -304,6 +287,77 @@ async fn execute(
     }
 
     Ok(already_exists)
+}
+
+/// Finalize source-keyed groups independently of individual media transfers.
+/// A terminal media failure cannot prevent this step, and an HTTP failure here
+/// does not change a media transfer's result or retry count.
+async fn finalize_next_collection(
+    config: &Config,
+    client: &mut Client,
+    filebroker: &mut Filebroker<'_>,
+) -> Result<bool> {
+    let Some(group) = db::claim_collection(client, config.max_attempts).await? else {
+        return Ok(false);
+    };
+    match synchronize_collection(client, filebroker, &group).await {
+        Ok(()) => log::info!("Collection for transfer group #{} synchronized", group.pk),
+        Err(error) if error.downcast_ref::<tokio_postgres::Error>().is_some() => {
+            // Session teardown releases the source lock; the group remains eligible.
+            return Err(error.context(format!(
+                "Database failure synchronizing group #{}",
+                group.pk
+            )));
+        }
+        Err(error) => {
+            log::warn!(
+                "Collection synchronization for group #{} failed: {error:#}",
+                group.pk
+            );
+            db::fail_collection(
+                client,
+                &group,
+                config.max_attempts,
+                config.retry_base_seconds,
+                config.retry_max_seconds,
+            )
+            .await?;
+        }
+    }
+    // Persist success or retry backoff before releasing the shared source lock.
+    db::release_collection_lock(client, &group).await?;
+    Ok(true)
+}
+
+async fn synchronize_collection(
+    client: &Client,
+    filebroker: &mut Filebroker<'_>,
+    group: &db::CollectionClaim,
+) -> Result<()> {
+    let previous = db::latest_collection(client, &group.source_key).await?;
+    if let Some((pk, collection_pk)) = previous
+        && pk > group.pk
+    {
+        // A later submission synchronized this source while this group was
+        // waiting for a retry (or committed late). Never overwrite its snapshot.
+        return db::save_collection(client, group.pk, collection_pk).await;
+    }
+    let snapshot = db::collection_snapshot(client, group.pk)
+        .await?
+        .context("Claimed collection group has no terminal, nonempty snapshot")?;
+    let title = group
+        .collection_title
+        .as_deref()
+        .context("Missing collection title")?;
+    let collection_pk = filebroker
+        .sync_collection(
+            previous.map(|(_, pk)| pk),
+            title,
+            &snapshot.posts,
+            snapshot.contains_spotify,
+        )
+        .await?;
+    db::save_collection(client, group.pk, collection_pk).await
 }
 
 async fn cleanup_spotify_download(onthespot: &OnTheSpot<'_>, task_dir: &Path, track_id: &str) {

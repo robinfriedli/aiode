@@ -1,13 +1,81 @@
 use crate::config::Config;
 use anyhow::{Context, Result, bail, ensure};
+use chrono::Utc;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
+    fmt,
     path::{Component, Path, PathBuf},
     time::Instant,
 };
 use tokio::{fs, time};
+
+const RATE_LIMIT_FALLBACK_SECONDS: i64 = 300;
+
+/// Absolute UTC retry time, rather than a delay that would be restarted on each
+/// observation of the same OnTheSpot diagnostic event.
+#[derive(Debug)]
+pub struct SpotifyRateLimited {
+    pub retry_at: i64,
+}
+
+impl fmt::Display for SpotifyRateLimited {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "Spotify API rate limited until Unix timestamp {}",
+            self.retry_at
+        )
+    }
+}
+
+impl std::error::Error for SpotifyRateLimited {}
+
+#[derive(Debug, Deserialize)]
+struct RateLimitState {
+    host: Option<String>,
+    retry_after: Option<u64>,
+    last_event: Option<f64>,
+}
+
+impl RateLimitState {
+    fn spotify_retry_at(&self, now: f64) -> Option<i64> {
+        if !self
+            .host
+            .as_deref()?
+            .eq_ignore_ascii_case("api.spotify.com")
+        {
+            return None;
+        }
+        let event = self.last_event?;
+        let delay = self.retry_after?;
+        if !event.is_finite() || event <= 0.0 || delay == 0 {
+            return None;
+        }
+        // OnTheSpot caps its own `until` and `seconds_remaining`. Use the
+        // original Retry-After and the timestamp of that event instead.
+        let until = event + delay as f64;
+        if !until.is_finite() || until <= now {
+            return None;
+        }
+        // Round up and add a second of margin without capping the provider delay.
+        let retry_at = (until.ceil() as i64).checked_add(1)?;
+        chrono::DateTime::from_timestamp(retry_at, 0)?;
+        Some(retry_at)
+    }
+}
+
+fn is_rate_limit_error(message: &str) -> bool {
+    let message = message.to_ascii_lowercase();
+    message.contains("rate limit exceeded")
+        || message.contains("rate limited")
+        || message.contains("rate-limit exceeded")
+        || message.contains("too many requests")
+        || message.contains("quota_exceeded")
+        || message.contains("http 429")
+        || message.contains("429 client error")
+}
 
 #[derive(Debug, Deserialize)]
 struct QueueItem {
@@ -99,6 +167,57 @@ impl<'a> OnTheSpot<'a> {
         unreachable!()
     }
 
+    async fn spotify_rate_limit(&self) -> Option<SpotifyRateLimited> {
+        let result = async {
+            let state: RateLimitState = self
+                .http
+                .get(self.config.onthespot_url.join("system/rate-limit")?)
+                .timeout(std::time::Duration::from_secs(5))
+                .send()
+                .await?
+                .error_for_status()?
+                .json()
+                .await?;
+            Ok::<_, anyhow::Error>(state)
+        }
+        .await;
+        match result {
+            Ok(state) => state
+                .spotify_retry_at(Utc::now().timestamp_millis() as f64 / 1000.0)
+                .map(|retry_at| SpotifyRateLimited { retry_at }),
+            Err(error) => {
+                // Older OnTheSpot installations may lack this endpoint. Do not
+                // make otherwise healthy downloads fail because of diagnostics.
+                log::debug!("Could not read OnTheSpot rate-limit state: {error:#}");
+                None
+            }
+        }
+    }
+
+    async fn check_spotify_rate_limit(&self) -> Result<()> {
+        if let Some(limit) = self.spotify_rate_limit().await {
+            return Err(limit.into());
+        }
+        Ok(())
+    }
+
+    async fn reported_download_error(&self, item: &QueueItem) -> anyhow::Error {
+        if item.item_status == "Failed"
+            && let Some(limit) = self.spotify_rate_limit().await
+        {
+            return limit.into();
+        }
+
+        if is_rate_limit_error(&item.error) {
+            return SpotifyRateLimited {
+                retry_at: Utc::now().timestamp() + RATE_LIMIT_FALLBACK_SECONDS,
+            }
+            .into();
+        }
+
+        anyhow::anyhow!("OnTheSpot reported {}: {}", item.item_status, item.error)
+    }
+
     async fn enqueue(&self, track_id: &str) -> Result<()> {
         let url = format!("https://open.spotify.com/track/{track_id}");
         let accepted: bool = self
@@ -137,10 +256,10 @@ impl<'a> OnTheSpot<'a> {
         let mut retry_requested = false;
         let mut attempted_stale_cleanup = false;
         loop {
-            ensure!(
-                Instant::now() < deadline,
-                "OnTheSpot download timed out for {track_id}"
-            );
+            if Instant::now() >= deadline {
+                self.check_spotify_rate_limit().await?;
+                bail!("OnTheSpot download timed out for {track_id}");
+            }
             let mut matches: Vec<QueueItem> = self
                 .queue()
                 .await?
@@ -185,9 +304,11 @@ impl<'a> OnTheSpot<'a> {
                 }
                 Some(item) if matches!(item.item_status.as_str(), "Failed" | "Cancelled") => {
                     if submitted || retry_requested {
-                        bail!("OnTheSpot reported {}: {}", item.item_status, item.error);
+                        return Err(self.reported_download_error(&item).await);
                     }
                     // Resume an earlier failed attempt instead of adding a second queue item.
+                    // Check live diagnostics, not the error from a previous attempt.
+                    self.check_spotify_rate_limit().await?;
                     self.action(item.local_id, "retry").await?;
                     retry_requested = true;
                     submitted = true;
@@ -197,13 +318,16 @@ impl<'a> OnTheSpot<'a> {
                 }
                 Some(_) => {
                     submitted = true;
+                    self.check_spotify_rate_limit().await?;
                 }
                 None if !submitted => {
+                    self.check_spotify_rate_limit().await?;
                     self.enqueue(track_id).await?;
                     submitted = true;
                 }
                 None => {
                     // The queue may temporarily not contain the item while it is parsed or retried.
+                    self.check_spotify_rate_limit().await?;
                 }
             }
             time::sleep(self.config.poll_interval).await;
@@ -318,6 +442,54 @@ fn parse_queue(value: Value) -> Result<Vec<QueueItem>> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn spotify_cooldown_uses_uncapped_absolute_expiry() {
+        let state: RateLimitState = serde_json::from_value(json!({
+            "host": "api.spotify.com",
+            "retry_after": 20004,
+            "last_event": 1796667314.9141614,
+            "until": 1796667374.9141614,
+            "active": false,
+            "seconds_remaining": 0
+        }))
+        .unwrap();
+        let expiry = 1796687320;
+        assert_eq!(state.spotify_retry_at(1796667400.0), Some(expiry));
+        assert_eq!(state.spotify_retry_at(1796670000.0), Some(expiry));
+        assert_eq!(state.spotify_retry_at(1796687320.0), None);
+    }
+
+    #[test]
+    fn unrelated_empty_or_expired_diagnostics_do_not_defer() {
+        for (host, retry_after, last_event) in [
+            ("api.example.com", 300, 1000.0),
+            ("api.spotify.com", 0, 1000.0),
+            ("api.spotify.com", 60, 900.0),
+            ("api.spotify.com", 300, 0.0),
+        ] {
+            let state = RateLimitState {
+                host: Some(host.into()),
+                retry_after: Some(retry_after),
+                last_event: Some(last_event),
+            };
+            assert_eq!(state.spotify_retry_at(1000.0), None);
+        }
+        let empty: RateLimitState = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(empty.spotify_retry_at(1000.0), None);
+    }
+
+    #[test]
+    fn recognizes_rate_limit_errors_without_matching_unavailable_tracks() {
+        assert!(is_rate_limit_error(
+            "Max retries (3) exhausted (Rate limit exceeded - please try again later or reduce concurrent downloads)"
+        ));
+        assert!(is_rate_limit_error("QUOTA_EXCEEDED"));
+        assert!(!is_rate_limit_error("Track unavailable"));
+        assert!(!is_rate_limit_error(
+            "Failed to fetch metadata for track abc429def"
+        ));
+    }
 
     #[test]
     fn stale_receipts_cannot_authorize_cleanup() {

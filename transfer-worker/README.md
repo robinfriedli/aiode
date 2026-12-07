@@ -45,7 +45,7 @@ then `.env`. Invalid configuration prevents startup.
 | `TRANSFER_POLL_SECONDS` | Queue polling interval (`5`) |
 | `TRANSFER_DOWNLOAD_TIMEOUT_SECONDS` | Download timeout (`900`) |
 | `TRANSFER_HTTP_TIMEOUT_SECONDS` | Filebroker HTTP timeout (`300`) |
-| `TRANSFER_MAX_ATTEMPTS` | Maximum failed attempts per transfer (`5`) |
+| `TRANSFER_MAX_ATTEMPTS` | Maximum failed attempts per media transfer or collection synchronization (`5`) |
 | `TRANSFER_RETRY_BASE_SECONDS`, `TRANSFER_RETRY_MAX_SECONDS` | Initial and maximum retry backoff (`60`, `3600`) |
 | `TRANSFER_CREATE_ARTIST_TAGS`, `TRANSFER_CREATE_GENRE_TAGS` | Enable Spotify metadata tags (both `true`) |
 | `TRANSFER_METADATA_SEPARATOR` | Embedded multi-value metadata separator (`; `) |
@@ -132,15 +132,35 @@ release executable, `User` to an account with staging permissions, and
 - The post result and new redirect mapping are persisted before cleanup. Retries
   reuse a valid persisted result and retain its original completion classification.
   Failed cleanup is logged; retained files and receipts may require manual cleanup.
-- Source-keyed groups synchronize the complete ordered collection only once all
-  items are resolved. Subsequent submissions of the same source reuse its global
-  collection, regardless of guild. A permanently failed item prevents replacing
-  a collection with a partial snapshot. Collection music tags are recomputed from
-  resolved posts (up to 100 tags); unrelated tags and group grants are preserved.
-  Legacy groups without a source key use incremental collection updates.
+- Source-keyed groups synchronize once every transfer has reached a terminal
+  status. Permanently failed items are omitted; successful posts retain source
+  order. Groups with no successful items leave existing collections unchanged.
+  Subsequent submissions of the same source reuse its global collection, regardless
+  of guild. Collection music tags are recomputed from resolved posts (up to 100
+  tags); unrelated tags and group grants are preserved. Legacy groups without a
+  source key use incremental collection updates.
+- Collection synchronization is independent of media retries. Source-keyed groups
+  with successful posts and no collection association remain eligible after a
+  restart until their independent failure count reaches `TRANSFER_MAX_ATTEMPTS`.
+  Synchronization uses the same exponential retry backoff settings as media transfers
+  without consuming media retries. A newer synchronized submission takes precedence
+  over an older deferred one. Exhausted groups retain their successful media results;
+  a new submission can synchronize the source again, or an administrator can reset
+  `collection_fail_count` and `next_collection_attempt_at` on the unsynchronized group.
 - Ordinary failures use exponential retry backoff. Database session failures
   trigger reconnects after ten seconds without consuming a media retry. Failed
   authentication before claiming work also does not consume retries.
+- Spotify API rate limits defer the affected transfer without incrementing its
+  failure count. Before enqueueing or retrying a download, and while waiting for
+  one, the worker checks OnTheSpot's `/system/rate-limit` diagnostics. It uses the
+  original `retry_after` plus `last_event` rather than OnTheSpot's capped cooldown.
+  An explicit rate-limit error without a usable diagnostic deadline falls back to
+  five minutes. Deferral persists `next_attempt_at` and releases the claim locks;
+  later items in the same group wait, while unrelated transfers and collection
+  synchronization can proceed. Existing filebroker mappings and completed staging
+  downloads can still be reused. OnTheSpot's diagnostic state is in memory, so a
+  provider restart may require rediscovering a rate limit for other transfers.
+  The worker does not cancel downloads or control OnTheSpot's internal retries.
 
 ### Concurrent workers
 
@@ -150,6 +170,8 @@ source (when present). These are nonblocking; unrelated work can proceed even
 when an identity is locked. Completion or retry status is persisted before the
 locks are released. All locks are automatically released when the owning session
 ends, including when a claim transaction fails and the worker reconnects.
+Collection finalization acquires the same collection-source lock, without a
+media or task lock, and persists its result or retry timestamp before release.
 
 Between tasks, workers recover abandoned `IN_PROGRESS` rows using a row lock
 and a transaction-level advisory lock probe. Live claims are not recovered,

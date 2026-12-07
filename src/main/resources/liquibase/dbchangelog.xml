@@ -1369,4 +1369,16 @@ See application.properties -> spring.liquibase.contexts
     </preConditions>
     <dropTable tableName="spotify_redirect_index_modification_lock"/>
   </changeSet>
+  <changeSet author="robin (generated)" id="1796671020918-1">
+    <addColumn tableName="filebroker_transfer_group">
+      <column defaultValueNumeric="0" name="collection_fail_count" type="INTEGER">
+        <constraints nullable="false"/>
+      </column>
+    </addColumn>
+  </changeSet>
+  <changeSet author="robin (generated)" id="1796671020918-2">
+    <addColumn tableName="filebroker_transfer_group">
+      <column name="next_collection_attempt_at" type="TIMESTAMP(6) WITH TIME ZONE"/>
+    </addColumn>
+  </changeSet>
 </databaseChangeLog>
