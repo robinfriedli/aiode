@@ -41,6 +41,7 @@ then `.env`. Invalid configuration prevents startup.
 | `TRANSFER_ONTHESPOT_CONTAINER_ROOT` | `/root/Music/OnTheSpot/aiode-transfer` |
 | `TRANSFER_ONTHESPOT_HOST_ROOT` | `/data/onthespot/Music/aiode-transfer` |
 | `TRANSFER_WORK_DIR` | Local work and receipt directory (`./work`) |
+| `TRANSFER_YT_DLP_COOKIES` | Optional path to a private, writable Netscape cookie file used for all YouTube downloads. Leave unset for anonymous downloads. |
 | `TRANSFER_YT_DLP`, `TRANSFER_FFPROBE` | Executable paths (`yt-dlp`, `ffprobe`) |
 | `TRANSFER_POLL_SECONDS` | Queue polling interval (`5`) |
 | `TRANSFER_DOWNLOAD_TIMEOUT_SECONDS` | Download timeout (`900`) |

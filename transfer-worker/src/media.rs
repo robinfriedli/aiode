@@ -91,9 +91,13 @@ pub async fn download_youtube(config: &Config, task_dir: &Path, url: &str) -> Re
     {
         return Ok(path);
     }
+    let mut command = Command::new(&config.yt_dlp);
+    if let Some(path) = &config.yt_dlp_cookies {
+        command.arg("--cookies").arg(path);
+    }
     let output = time::timeout(
         config.download_timeout,
-        Command::new(&config.yt_dlp)
+        command
             .kill_on_drop(true)
             .args([
                 "--ignore-config",
