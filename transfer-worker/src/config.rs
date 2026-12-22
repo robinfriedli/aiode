@@ -21,6 +21,7 @@ pub struct Config {
     pub filebroker_group_pk: i64,
     pub work_dir: PathBuf,
     pub yt_dlp: PathBuf,
+    pub yt_dlp_cookies: Option<PathBuf>,
     pub ffprobe: PathBuf,
     pub poll_interval: Duration,
     pub download_timeout: Duration,
@@ -66,6 +67,9 @@ impl Config {
             filebroker_group_pk: required_value("TRANSFER_FILEBROKER_GROUP_PK")?,
             work_dir: path("TRANSFER_WORK_DIR", "./work"),
             yt_dlp: path("TRANSFER_YT_DLP", "yt-dlp"),
+            yt_dlp_cookies: env::var_os("TRANSFER_YT_DLP_COOKIES")
+                .filter(|path| !path.is_empty())
+                .map(PathBuf::from),
             ffprobe: path("TRANSFER_FFPROBE", "ffprobe"),
             poll_interval: Duration::from_secs(value("TRANSFER_POLL_SECONDS", 5)?),
             download_timeout: Duration::from_secs(value("TRANSFER_DOWNLOAD_TIMEOUT_SECONDS", 900)?),
