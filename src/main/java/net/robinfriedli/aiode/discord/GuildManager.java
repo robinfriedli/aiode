@@ -347,7 +347,7 @@ public class GuildManager {
 
         // use guild default defined by discord
         DefaultGuildChannelUnion defaultChannel = guild.getDefaultChannel();
-        if (defaultChannel != null && defaultChannel.getType() == ChannelType.TEXT && selfMember.hasAccess(defaultChannel)) {
+        if (defaultChannel != null && defaultChannel.getType() == ChannelType.TEXT && selfMember.hasAccess(defaultChannel) && defaultChannel.asTextChannel().canTalk()) {
             return defaultChannel.asTextChannel();
         } else {
             TextChannel systemChannel = guild.getSystemChannel();
