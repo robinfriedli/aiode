@@ -73,7 +73,11 @@ public class CommandExecutionQueueManager {
     }
 
     public void removeGuild(Guild guild) {
-        guildExecutionQueues.remove(guild);
+        removeGuild(guild.getIdLong());
+    }
+
+    public void removeGuild(long guildId) {
+        guildExecutionQueues.removeById(guildId);
     }
 
     public ThreadExecutionQueue getForGuild(Guild guild) {

@@ -2,7 +2,6 @@ package net.robinfriedli.aiode.cron.tasks;
 
 import org.slf4j.LoggerFactory;
 
-import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.sharding.ShardManager;
 import net.robinfriedli.aiode.Aiode;
 import net.robinfriedli.aiode.concurrent.CommandExecutionQueueManager;
@@ -28,16 +27,17 @@ public class ClearAbandonedGuildContextsTask extends AbstractCronTask {
 
         int removedGuilds = 0;
         for (GuildContext guildContext : guildManager.getGuildContexts()) {
-            Guild guild = guildContext.retrieveGuild();
-            if (guild == null || shardManager.getGuildById(guild.getIdLong()) == null) {
-                guildManager.removeGuild(guild);
-                executionQueueManager.removeGuild(guild);
+            long guildId = guildContext.getGuildId();
+            if (guildContext.isGuildMissing()
+                && shardManager.getGuildById(guildId) == null
+                && guildManager.removeGuildContext(guildContext)) {
+                executionQueueManager.removeGuild(guildId);
                 ++removedGuilds;
             }
         }
 
         if (removedGuilds > 0) {
-            LoggerFactory.getLogger(getClass()).info("Destroyed context for " + removedGuilds + " missing guilds");
+            LoggerFactory.getLogger(getClass()).info("Removed {} abandoned guild contexts", removedGuilds);
         }
     }
 

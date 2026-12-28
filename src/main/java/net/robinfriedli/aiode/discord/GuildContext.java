@@ -1,5 +1,6 @@
 package net.robinfriedli.aiode.discord;
 
+import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.Guild;
 import net.robinfriedli.aiode.Aiode;
 import net.robinfriedli.aiode.audio.AudioPlayback;
@@ -42,6 +43,17 @@ public class GuildContext {
         pooledTrackLoadingExecutor = new PooledTrackLoadingExecutor(guild.getId(), this);
         replaceableTrackLoadingExecutor = new ReplaceableTrackLoadingExecutor(this);
         widgetRegistry = new WidgetRegistry();
+    }
+
+    public long getGuildId() {
+        return guild.getId();
+    }
+
+    public boolean isGuildMissing() {
+        JDA shard = guild.getJda();
+        return shard.getStatus() == JDA.Status.CONNECTED
+            && !shard.isUnavailable(guild.getId())
+            && guild.getCached() == null;
     }
 
     public Guild getGuild() {
