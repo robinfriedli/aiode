@@ -586,12 +586,14 @@ fn retry_delay(failures: i32, retry_base_seconds: i64, retry_max_seconds: i64) -
 pub async fn fail(
     client: &Client,
     task: &Transfer,
+    retryable: bool,
     max_attempts: i32,
     retry_base_seconds: i64,
     retry_max_seconds: i64,
 ) -> Result<()> {
     let failures = task.fail_count.saturating_add(1);
-    let delay = retry_delay(failures, retry_base_seconds, retry_max_seconds);
+    let delay = (retryable && failures < max_attempts)
+        .then(|| retry_delay(failures, retry_base_seconds, retry_max_seconds));
 
     let updated = client
         .execute(
@@ -599,16 +601,10 @@ pub async fn fail(
         UPDATE filebroker_transfer
         SET fail_count = $2::integer,
             locked_at = NULL,
-            status = CASE WHEN
-                $2::integer >= $3::integer THEN 'FAILED'
-                ELSE 'FAILED_RETRY'
-            END,
-            next_attempt_at = CASE WHEN
-                $2::integer >= $3::integer THEN NULL
-                ELSE now() + $4::bigint * interval '1 second'
-            END
+            status = CASE WHEN $3::bigint IS NULL THEN 'FAILED' ELSE 'FAILED_RETRY' END,
+            next_attempt_at = now() + $3::bigint * interval '1 second'
         WHERE pk = $1 AND status = 'IN_PROGRESS'",
-            &[&task.pk, &failures, &max_attempts, &delay],
+            &[&task.pk, &failures, &delay],
         )
         .await?;
 
@@ -617,14 +613,14 @@ pub async fn fail(
         "Transfer {} is no longer in progress",
         task.pk
     );
-    if failures >= max_attempts {
+    if let Some(delay) = delay {
         log::warn!(
-            "Transfer #{} permanently failed after {failures} attempts",
+            "Transfer #{} scheduled for retry in {delay} seconds (attempt {failures}/{max_attempts} failed)",
             task.pk
         );
     } else {
         log::warn!(
-            "Transfer #{} scheduled for retry in {delay} seconds (attempt {failures}/{max_attempts} failed)",
+            "Transfer #{} permanently failed (attempt {failures}/{max_attempts})",
             task.pk
         );
     }
@@ -816,7 +812,7 @@ mod tests {
         assert_eq!(next.pk, 4);
         assert_eq!(next.fail_count, 0);
         // A retry must block later items/groups without blocking unrelated work.
-        fail(&b, &next, 2, 60, 60).await?;
+        fail(&b, &next, true, 2, 60, 60).await?;
         recover(&c).await?;
         let (status, failures, delayed): (String, i32, bool) = {
             let row = c
@@ -877,7 +873,7 @@ mod tests {
         let recovered_retry = claim(&mut c).await?.context("Missing deferred retry")?;
         assert_eq!(recovered_retry.pk, 4);
         assert_eq!(recovered_retry.fail_count, 1);
-        fail(&c, &recovered_retry, 2, 60, 60).await?;
+        fail(&c, &recovered_retry, true, 2, 60, 60).await?;
         release_claim_locks(&c, &recovered_retry).await?;
         recover(&c).await?;
         let row = c.query_one(
@@ -890,8 +886,20 @@ mod tests {
             .await?
             .context("Next item blocked by terminal failure")?;
         assert_eq!(next_item.pk, 5);
-        complete(&c, next_item.pk, false).await?;
+        // An unavailable item must release the group on the first failure.
+        fail(&c, &next_item, false, 5, 60, 60).await?;
         release_claim_locks(&c, &next_item).await?;
+        let row = c
+            .query_one(
+                "SELECT status, fail_count, locked_at IS NULL, next_attempt_at IS NULL
+             FROM filebroker_transfer WHERE pk = 5",
+                &[],
+            )
+            .await?;
+        assert_eq!(row.get::<_, String>(0), "FAILED");
+        assert_eq!(row.get::<_, i32>(1), 1);
+        assert!(row.get::<_, bool>(2));
+        assert!(row.get::<_, bool>(3));
         let later = claim(&mut c)
             .await?
             .context("Later group blocked by terminal failure")?;

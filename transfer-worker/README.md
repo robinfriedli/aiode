@@ -148,7 +148,12 @@ release executable, `User` to an account with staging permissions, and
   over an older deferred one. Exhausted groups retain their successful media results;
   a new submission can synchronize the source again, or an administrator can reset
   `collection_fail_count` and `next_collection_attempt_at` on the unsynchronized group.
-- Ordinary failures use exponential retry backoff. Database session failures
+- OnTheSpot's `Unavailable` status and known YouTube errors for private, removed,
+  blocked, region-restricted or otherwise unavailable videos immediately mark
+  the transfer `FAILED`. The worker counts the failed attempt once and schedules
+  no retry, so later items in the group can proceed.
+- Ordinary failures, including timeouts and unknown download errors, use
+  exponential retry backoff. Database session failures
   trigger reconnects after ten seconds without consuming a media retry. Failed
   authentication before claiming work also does not consume retries.
 - Spotify API rate limits defer the affected transfer without incrementing its

@@ -1,4 +1,5 @@
 use crate::config::Config;
+use crate::media::MediaUnavailable;
 use anyhow::{Context, Result, bail, ensure};
 use chrono::Utc;
 use reqwest::Client;
@@ -94,6 +95,17 @@ struct QueueItem {
     artist: String,
     #[serde(default)]
     album: String,
+}
+
+impl QueueItem {
+    fn download_error(&self) -> anyhow::Error {
+        let error = anyhow::anyhow!("OnTheSpot reported {}: {}", self.item_status, self.error);
+        if self.item_status == "Unavailable" {
+            error.context(MediaUnavailable)
+        } else {
+            error
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -215,7 +227,7 @@ impl<'a> OnTheSpot<'a> {
             .into();
         }
 
-        anyhow::anyhow!("OnTheSpot reported {}: {}", item.item_status, item.error)
+        item.download_error()
     }
 
     async fn enqueue(&self, track_id: &str) -> Result<()> {
@@ -314,7 +326,7 @@ impl<'a> OnTheSpot<'a> {
                     submitted = true;
                 }
                 Some(item) if matches!(item.item_status.as_str(), "Unavailable" | "Deleted") => {
-                    bail!("OnTheSpot reported {}: {}", item.item_status, item.error);
+                    return Err(item.download_error());
                 }
                 Some(_) => {
                     submitted = true;
@@ -477,6 +489,37 @@ mod tests {
         }
         let empty: RateLimitState = serde_json::from_value(json!({})).unwrap();
         assert_eq!(empty.spotify_retry_at(1000.0), None);
+    }
+
+    #[test]
+    fn only_unavailable_queue_status_is_terminal() {
+        for (status, message, unavailable) in [
+            (
+                "Unavailable",
+                "The service marked this item as unavailable.",
+                true,
+            ),
+            ("Unavailable", "", true),
+            (
+                "Failed",
+                "RuntimeError during download of: abc, see logs.",
+                false,
+            ),
+            ("Failed", "Service unavailable", false),
+            ("Deleted", "", false),
+            ("Cancelled", "", false),
+        ] {
+            let item: QueueItem = serde_json::from_value(json!({
+                "local_id": 42, "item_service": "spotify", "item_type": "track",
+                "item_id": "abc", "item_status": status, "error": message
+            }))
+            .unwrap();
+            assert_eq!(
+                item.download_error().is::<MediaUnavailable>(),
+                unavailable,
+                "{status}"
+            );
+        }
     }
 
     #[test]
