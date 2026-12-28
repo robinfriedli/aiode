@@ -130,6 +130,9 @@ release executable, `User` to an account with staging permissions, and
   Spotify downloads use the OnTheSpot queue; YouTube downloads use yt-dlp with
   the AAC preset, M4A output, embedded metadata and thumbnail. Filebroker's
   object deduplication and matching source URLs allow reuse after interruptions.
+- yt-dlp filters out active and upcoming YouTube livestreams and streams still
+  being processed before downloading media. These transfers go directly to
+  `FAILED` without a retry. Finished recordings (`was_live`) are eligible.
 - The post result and new redirect mapping are persisted before cleanup. Retries
   reuse a valid persisted result and retain its original completion classification.
   Failed cleanup is logged; retained files and receipts may require manual cleanup.
@@ -148,7 +151,12 @@ release executable, `User` to an account with staging permissions, and
   over an older deferred one. Exhausted groups retain their successful media results;
   a new submission can synchronize the source again, or an administrator can reset
   `collection_fail_count` and `next_collection_attempt_at` on the unsynchronized group.
-- Ordinary failures use exponential retry backoff. Database session failures
+- OnTheSpot's `Unavailable` status and known YouTube errors for private, removed,
+  blocked, region-restricted or otherwise unavailable videos immediately mark
+  the transfer `FAILED`. The worker counts the failed attempt once and schedules
+  no retry, so later items in the group can proceed.
+- Ordinary failures, including timeouts and unknown download errors, use
+  exponential retry backoff. Database session failures
   trigger reconnects after ten seconds without consuming a media retry. Failed
   authentication before claiming work also does not consume retries.
 - Spotify API rate limits defer the affected transfer without incrementing its

@@ -136,6 +136,7 @@ async fn run(
                 db::fail(
                     client,
                     &task,
+                    !error.is::<media::MediaUnavailable>(),
                     config.max_attempts,
                     config.retry_base_seconds,
                     config.retry_max_seconds,
