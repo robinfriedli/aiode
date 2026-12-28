@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 import javax.annotation.Nullable;
@@ -51,7 +52,6 @@ import net.robinfriedli.aiode.persist.interceptors.VerifyPlaylistInterceptor;
 import net.robinfriedli.aiode.persist.qb.QueryBuilderFactory;
 import net.robinfriedli.aiode.persist.tasks.HibernatePlaylistMigrator;
 import net.robinfriedli.aiode.util.SearchEngine;
-import net.robinfriedli.aiode.util.SnowflakeMap;
 import net.robinfriedli.exec.MutexSync;
 import net.robinfriedli.jxp.api.JxpBackend;
 import net.robinfriedli.jxp.persist.Context;
@@ -75,7 +75,7 @@ public class GuildManager {
     @Nullable
     private final Context defaultPlaylistContext;
     private final HibernateComponent hibernateComponent;
-    private final SnowflakeMap<GuildContext> guildContexts = new SnowflakeMap<>();
+    private final Map<Long, GuildContext> guildContexts = new ConcurrentHashMap<>();
     private final Logger logger;
     private final Mode mode;
     private final MutexSync<Long> guildSetupSync;
@@ -115,7 +115,11 @@ public class GuildManager {
     }
 
     public void removeGuild(Guild guild) {
-        guildContexts.remove(guild);
+        guildContexts.remove(guild.getIdLong());
+    }
+
+    public boolean removeGuildContext(GuildContext context) {
+        return guildContexts.remove(context.getGuildId(), context);
     }
 
     public String getNameForGuild(Guild guild) {
@@ -128,13 +132,13 @@ public class GuildManager {
     }
 
     public GuildContext getContextForGuild(Guild guild) {
-        GuildContext guildContext = guildContexts.get(guild);
+        GuildContext guildContext = guildContexts.get(guild.getIdLong());
 
         if (guildContext == null) {
             return guildSetupSync.evaluate(guild.getIdLong(), () -> {
                 // if another thread is currently setting up the guild the guild context will have been created once
                 // the synchronisation lock has been acquired
-                GuildContext recheck = guildContexts.get(guild);
+                GuildContext recheck = guildContexts.get(guild.getIdLong());
                 if (recheck != null) {
                     return recheck;
                 }
@@ -264,7 +268,7 @@ public class GuildManager {
                 return guildContext;
             }
         });
-        guildContexts.put(guild, createdContext);
+        guildContexts.put(guild.getIdLong(), createdContext);
         return createdContext;
     }
 

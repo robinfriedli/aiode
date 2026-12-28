@@ -41,10 +41,15 @@ public class SnowflakeMap<V> extends AbstractMap<ISnowflake, V> {
     @Override
     public V remove(Object key) {
         if (key instanceof ISnowflake) {
-            return entrySet.removeEntryFor((ISnowflake) key);
+            return removeById(((ISnowflake) key).getIdLong());
         }
 
         return null;
+    }
+
+    public V removeById(long id) {
+        Entry<ISnowflake, V> removed = entrySet.mappedValues.remove(id);
+        return removed != null ? removed.getValue() : null;
     }
 
     @Override
@@ -141,18 +146,6 @@ public class SnowflakeMap<V> extends AbstractMap<ISnowflake, V> {
 
             return oldVal;
         }
-
-        /**
-         * Remove the entry mapped to the id of this snowflake directly instead of first having to search the entry
-         *
-         * @param iSnowflake the {@link ISnowflake} to remove
-         * @return the value of entry that was removed or null
-         */
-        private V removeEntryFor(ISnowflake iSnowflake) {
-            Entry<ISnowflake, V> removedEntry = mappedValues.remove(iSnowflake.getIdLong());
-            return removedEntry != null ? removedEntry.getValue() : null;
-        }
-
     }
 
 }
