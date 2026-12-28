@@ -112,6 +112,12 @@ pub async fn download_youtube(config: &Config, task_dir: &Path, url: &str) -> Re
             .args([
                 "--ignore-config",
                 "--no-playlist",
+                // Filtering skips the download with exit code 0. Print the status
+                // before filtering so we can distinguish a skip from a missing path.
+                "--print",
+                "pre_process:live_status",
+                "--match-filters",
+                "live_status!=?is_live & live_status!=?is_upcoming & live_status!=?post_live",
                 "-t",
                 "aac",
                 "--audio-format",
@@ -135,19 +141,25 @@ pub async fn download_youtube(config: &Config, task_dir: &Path, url: &str) -> Re
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(youtube_download_error(&stderr));
     }
-    let output_path = String::from_utf8(output.stdout)?;
-    let path = validate_output(
-        &root,
-        output_path
-            .lines()
-            .last()
-            .context("yt-dlp did not report its final path")?,
-    )
-    .await?;
+    let stdout = String::from_utf8(output.stdout)?;
+    let path = validate_output(&root, youtube_output_path(&stdout)?).await?;
     let marker_tmp = root.join("completed-path.tmp");
     fs::write(&marker_tmp, path.to_str().context("Non-UTF-8 output path")?).await?;
     fs::rename(marker_tmp, marker).await?;
     Ok(path)
+}
+
+fn youtube_output_path(stdout: &str) -> Result<&str> {
+    let mut lines = stdout.lines();
+    if let Some(status @ ("is_live" | "is_upcoming" | "post_live")) = lines.next() {
+        return Err(
+            anyhow::anyhow!("YouTube livestreams are unsupported ({status})")
+                .context(MediaUnavailable),
+        );
+    }
+    lines
+        .next_back()
+        .context("yt-dlp did not report its final path")
 }
 
 fn youtube_download_error(stderr: &str) -> anyhow::Error {
@@ -168,10 +180,13 @@ fn youtube_download_error(stderr: &str) -> anyhow::Error {
             "Video unavailable"
                 | "This video is unavailable"
                 | "This video is not available"
+                | "This live stream recording is not available"
                 | "This video is private"
                 | "Private video"
                 | "The uploader has not made this video available in your country"
         ) || reason.starts_with("Private video. Sign in")
+            // Scheduled streams can fail extraction before the match filter runs.
+            || reason.starts_with("This live event will begin")
             || reason.starts_with("This video has been removed")
             || reason.starts_with("It was removed following a copyright removal request")
             || reason.starts_with("It was blocked due to the claimed content")
@@ -214,9 +229,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn filtered_livestreams_are_terminal() {
+        for status in ["is_live", "is_upcoming", "post_live"] {
+            let stdout = format!("{status}\n");
+            let error = youtube_output_path(&stdout).unwrap_err();
+            assert!(error.is::<MediaUnavailable>());
+            assert!(format!("{error:#}").contains(status));
+        }
+    }
+
+    #[test]
+    fn ordinary_videos_and_finished_recordings_require_a_final_path() {
+        for status in ["not_live", "was_live", "NA"] {
+            let stdout = format!("{status}\r\n/work/1/video.m4a\r\n");
+            assert_eq!(youtube_output_path(&stdout).unwrap(), "/work/1/video.m4a");
+            assert!(
+                !youtube_output_path(status)
+                    .unwrap_err()
+                    .is::<MediaUnavailable>()
+            );
+        }
+    }
+
+    #[test]
     fn known_youtube_availability_errors_are_terminal() {
         for reason in [
             "This video is unavailable",
+            "This live event will begin in 2 hours.",
+            "This live stream recording is not available.",
             "Video unavailable. This video is not available",
             "Video unavailable. This video is private",
             "Private video. Sign in if you've been granted access to this video",

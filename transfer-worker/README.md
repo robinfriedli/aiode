@@ -130,6 +130,9 @@ release executable, `User` to an account with staging permissions, and
   Spotify downloads use the OnTheSpot queue; YouTube downloads use yt-dlp with
   the AAC preset, M4A output, embedded metadata and thumbnail. Filebroker's
   object deduplication and matching source URLs allow reuse after interruptions.
+- yt-dlp filters out active and upcoming YouTube livestreams and streams still
+  being processed before downloading media. These transfers go directly to
+  `FAILED` without a retry. Finished recordings (`was_live`) are eligible.
 - The post result and new redirect mapping are persisted before cleanup. Retries
   reuse a valid persisted result and retain its original completion classification.
   Failed cleanup is logged; retained files and receipts may require manual cleanup.
